@@ -1,6 +1,5 @@
 import React from 'react';
-import { clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { cn } from '../../lib/utils';
 
 export const Skeleton: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   className,
@@ -8,9 +7,8 @@ export const Skeleton: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
 }) => {
   return (
     <div
-      className={twMerge(clsx('animate-pulse rounded-md bg-gray-800/80', className))}
+      className={cn('animate-pulse rounded-md bg-zinc-100', className)}
       {...props}
     />
   );
 };
-

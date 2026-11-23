@@ -1,73 +1,90 @@
 'use client';
 
 import React from 'react';
-import { useSenders } from '../../hooks/useSenders';
-import { Gauge, Radio } from 'lucide-react';
+import { useSenderQuotas } from '../../hooks/useDashboardData';
+import { Gauge } from 'lucide-react';
 
 export const SenderQuotaBars: React.FC = () => {
-  const { data, isLoading } = useSenders();
-
+  const { data, isLoading } = useSenderQuotas();
   const quotas = data?.quotas || [];
 
+  if (isLoading) {
+    return (
+      <div className="space-y-2 px-1">
+        <div className="h-3 bg-zinc-200/60 rounded animate-pulse w-20" />
+        <div className="h-9 bg-zinc-100 rounded-xl animate-pulse" />
+      </div>
+    );
+  }
+
+  if (quotas.length === 0) {
+    return null;
+  }
+
   return (
-    <div className="rounded-2xl border border-gray-800 bg-[#0e1626]/80 p-5 shadow-sm">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center space-x-2">
-          <div className="h-7 w-7 rounded-lg bg-blue-600/20 text-blue-400 flex items-center justify-center">
-            <Gauge className="h-4 w-4" />
-          </div>
-          <h2 className="text-sm font-bold text-gray-200">Live Sender Quotas (Hourly)</h2>
-        </div>
-        <div className="flex items-center space-x-1.5 text-[11px] font-semibold text-emerald-400">
-          <Radio className="h-3 w-3 animate-pulse" />
-          <span>Live Redis Meter</span>
-        </div>
+    <div className="space-y-2 px-1">
+      <div className="flex items-center justify-between text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
+        <span className="flex items-center gap-1">
+          <Gauge className="h-3 w-3 text-zinc-400" />
+          <span>Senders</span>
+        </span>
+        <span className="text-[9px] font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.2 rounded-full border border-emerald-100">
+          Redis Live
+        </span>
       </div>
 
-      {isLoading ? (
-        <div className="space-y-3">
-          <div className="h-8 bg-gray-800/60 rounded animate-pulse" />
-          <div className="h-8 bg-gray-800/60 rounded animate-pulse" />
-        </div>
-      ) : quotas.length === 0 ? (
-        <p className="text-xs text-gray-500">No active senders configured.</p>
-      ) : (
-        <div className="space-y-4">
-          {quotas.map((sender) => {
-            const isNearLimit = sender.percentageUsed >= 80;
-            const isAtLimit = sender.percentageUsed >= 100;
+      <div className="space-y-2">
+        {quotas.map((sender) => {
+          const used = sender.used ?? sender.currentHourUsage ?? 0;
+          const limit = sender.limit ?? sender.hourlyLimit ?? 50;
+          const percentage = sender.percentageUsed ?? Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
 
-            const barColor = isAtLimit
-              ? 'bg-rose-500'
-              : isNearLimit
-              ? 'bg-amber-500'
-              : 'bg-blue-500';
+          const minutesLeft =
+            sender.minutesUntilReset ??
+            (sender.resetsAt
+              ? Math.max(0, Math.round((new Date(sender.resetsAt).getTime() - Date.now()) / 60000))
+              : 60);
 
-            return (
-              <div key={sender.senderId} className="space-y-1.5">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="font-semibold text-gray-300">
-                    {sender.displayName}{' '}
-                    <span className="text-[11px] text-gray-500 font-mono">({sender.email})</span>
-                  </span>
-                  <span className="text-[11px] font-mono text-gray-400">
-                    <span className="text-white font-bold">{sender.currentHourUsage}</span> /{' '}
-                    {sender.hourlyLimit} per hr ({sender.percentageUsed}%)
-                  </span>
-                </div>
+          const isAtLimit = percentage >= 100;
+          const isNearLimit = percentage >= 80;
 
-                <div className="h-2 w-full rounded-full bg-gray-800 overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-500 ${barColor}`}
-                    style={{ width: `${Math.min(100, sender.percentageUsed)}%` }}
-                  />
-                </div>
+          const barColor = isAtLimit
+            ? 'bg-rose-500'
+            : isNearLimit
+            ? 'bg-amber-500'
+            : 'bg-[#00a854]';
+
+          const senderKey = sender.id || sender.senderId || sender.email;
+
+          return (
+            <div
+              key={senderKey}
+              className="bg-white border border-zinc-200/70 rounded-xl p-2.5 shadow-sm space-y-1.5 hover:border-zinc-300 transition-colors"
+            >
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-zinc-800 truncate max-w-[120px]" title={sender.email}>
+                  {sender.displayName || sender.email.split('@')[0]}
+                </span>
+                <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                  {used} / {limit}/h
+                </span>
               </div>
-            );
-          })}
-        </div>
-      )}
+
+              <div className="h-1.5 w-full bg-zinc-100 rounded-full overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-500 rounded-full ${barColor}`}
+                  style={{ width: `${percentage}%` }}
+                />
+              </div>
+
+              <div className="flex justify-between items-center text-[9px] text-zinc-400 font-medium">
+                <span>{percentage}% used</span>
+                <span>resets in {minutesLeft}m</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };
-

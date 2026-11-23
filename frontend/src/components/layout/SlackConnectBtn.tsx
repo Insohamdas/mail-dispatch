@@ -1,44 +1,49 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Slack, CheckCircle2, X } from 'lucide-react';
-import { SlackIntegration } from '../../types';
-import { fetchApi } from '../../lib/api';
+import { Slack, X, Loader2 } from 'lucide-react';
+import { SlackStatus } from '../../types';
+import { disconnectSlack } from '../../lib/api';
+import { toast } from 'sonner';
 
 export interface SlackConnectBtnProps {
-  integration?: SlackIntegration | null;
+  status?: SlackStatus | null;
   onRefresh?: () => void;
 }
 
-export const SlackConnectBtn: React.FC<SlackConnectBtnProps> = ({ integration, onRefresh }) => {
+export const SlackConnectBtn: React.FC<SlackConnectBtnProps> = ({ status, onRefresh }) => {
   const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
-  const handleDisconnect = async () => {
+  const handleDisconnect = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
     setIsDisconnecting(true);
     try {
-      await fetchApi('/api/slack/disconnect', { method: 'DELETE' });
+      await disconnectSlack();
+      toast.success('Slack disconnected');
       if (onRefresh) onRefresh();
-    } catch (e) {
-      console.error(e);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to disconnect Slack');
     } finally {
       setIsDisconnecting(false);
     }
   };
 
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
-
-  if (integration) {
+  if (status?.connected) {
     return (
-      <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-800/80 text-emerald-400 text-xs font-medium">
-        <Slack className="h-3.5 w-3.5" />
-        <span>#{integration.channelName}</span>
+      <div className="w-full bg-[#f4fbf6] border border-emerald-200/80 rounded-xl px-3 py-2 flex items-center justify-between text-xs text-emerald-900 shadow-sm">
+        <div className="flex items-center gap-2 truncate">
+          <Slack className="h-3.5 w-3.5 text-[#00a854] shrink-0" />
+          <span className="font-medium truncate">#{status.channelName || 'general'}</span>
+        </div>
         <button
           onClick={handleDisconnect}
           disabled={isDisconnecting}
-          title="Disconnect Slack"
-          className="hover:text-rose-400 transition-colors"
+          title="Disconnect Slack Alerts"
+          className="text-zinc-400 hover:text-rose-600 transition-colors p-1 rounded hover:bg-emerald-100/50"
         >
-          <X className="h-3 w-3" />
+          {isDisconnecting ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
         </button>
       </div>
     );
@@ -47,11 +52,10 @@ export const SlackConnectBtn: React.FC<SlackConnectBtnProps> = ({ integration, o
   return (
     <a
       href={`${API_URL}/api/slack/connect`}
-      className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-gray-800/80 hover:bg-gray-700/80 border border-gray-700 text-gray-300 text-xs font-medium transition-colors"
+      className="w-full bg-white hover:bg-zinc-50 border border-zinc-200/80 rounded-xl px-3 py-2 flex items-center justify-center gap-2 text-xs font-semibold text-zinc-700 hover:text-zinc-900 shadow-sm transition-all group"
     >
-      <Slack className="h-3.5 w-3.5 text-purple-400" />
-      <span>Connect Slack Alerts</span>
+      <Slack className="h-3.5 w-3.5 text-[#4A154B] group-hover:scale-105 transition-transform" />
+      <span>Connect Slack</span>
     </a>
   );
 };
-

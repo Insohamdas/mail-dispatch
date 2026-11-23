@@ -1,67 +1,131 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Search, Zap, Loader2 } from 'lucide-react';
-import { useSearch } from '../../hooks/useSearch';
-import { Badge } from '../ui/badge';
+import React, { useState, useRef, useEffect } from 'react';
+import { Search, X, Filter, RotateCw, Zap } from 'lucide-react';
+import { EmailStatus } from '../../types';
 
 export interface TopSearchBarProps {
-  onSelectResult?: (email: any) => void;
+  value: string;
+  onChange: (val: string) => void;
+  statusFilter?: string;
+  onStatusFilterChange?: (status: string) => void;
+  onRefresh?: () => void;
+  tookMs?: number;
+  totalResults?: number;
+  isSearching?: boolean;
 }
 
-export const TopSearchBar: React.FC<TopSearchBarProps> = ({ onSelectResult }) => {
-  const [query, setQuery] = useState('');
-  const { data, isLoading } = useSearch(query);
+export const TopSearchBar: React.FC<TopSearchBarProps> = ({
+  value,
+  onChange,
+  statusFilter = 'ALL',
+  onStatusFilterChange,
+  onRefresh,
+  tookMs,
+  totalResults,
+  isSearching = false,
+}) => {
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (filterRef.current && !filterRef.current.contains(e.target as Node)) {
+        setFilterOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const statuses: { label: string; value: string }[] = [
+    { label: 'All Statuses', value: 'ALL' },
+    { label: 'Scheduled', value: 'SCHEDULED' },
+    { label: 'Rate Limited', value: 'RATE_LIMITED' },
+    { label: 'Sending', value: 'SENDING' },
+    { label: 'Sent', value: 'SENT' },
+    { label: 'Failed', value: 'FAILED' },
+  ];
 
   return (
-    <div className="relative w-full max-w-lg">
-      <div className="relative flex items-center">
-        <Search className="absolute left-3.5 h-4 w-4 text-gray-400" />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Instant search emails by subject, recipient, body..."
-          className="w-full rounded-xl border border-gray-800 bg-gray-900/80 pl-10 pr-24 py-2 text-sm text-gray-100 placeholder-gray-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        />
-        <div className="absolute right-2.5 flex items-center space-x-1.5">
-          {isLoading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-400" />
-          ) : data?.tookMs !== undefined && query.length > 1 ? (
-            <Badge variant="info" className="text-[10px] py-0 px-1.5 font-mono">
-              <Zap className="h-2.5 w-2.5 mr-0.5" />
-              {data.tookMs}ms
-            </Badge>
-          ) : (
-            <Badge variant="default" className="text-[10px] py-0 px-1.5 text-gray-400 font-semibold">
-              ES 8
-            </Badge>
+    <div className="flex items-center gap-3 w-full">
+      <div className="relative flex-1 max-w-xl">
+        <div className="flex items-center bg-[#f4f5f6] hover:bg-zinc-200/60 focus-within:bg-white border border-transparent focus-within:border-zinc-300 rounded-full px-3.5 py-1.5 transition-all shadow-2xs">
+          <Search className="h-4 w-4 text-zinc-400 shrink-0 mr-2" />
+          <input
+            type="text"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="Search"
+            className="w-full bg-transparent text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+          />
+
+          {value && (
+            <button
+              onClick={() => onChange('')}
+              className="text-zinc-400 hover:text-zinc-600 p-0.5 rounded-full"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {value && tookMs !== undefined && (
+            <span className="ml-2 inline-flex items-center gap-0.5 text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0">
+              <Zap className="h-2.5 w-2.5" />
+              <span>{tookMs}ms</span>
+            </span>
           )}
         </div>
       </div>
 
-      {query.length > 1 && data?.hits && data.hits.length > 0 && (
-        <div className="absolute z-50 mt-2 w-full rounded-xl border border-gray-800 bg-gray-900/95 p-2 shadow-2xl backdrop-blur-md max-h-96 overflow-y-auto">
-          <div className="px-2 py-1 text-[11px] font-semibold text-gray-400 border-b border-gray-800 mb-1 flex justify-between">
-            <span>Found {data.total} results in {data.tookMs}ms</span>
-            <span className="text-blue-400">Elasticsearch 8</span>
-          </div>
-          {data.hits.map((hit: any) => (
-            <div
-              key={hit.id}
-              onClick={() => onSelectResult && onSelectResult(hit)}
-              className="p-2 rounded-lg hover:bg-gray-800 cursor-pointer transition-colors"
-            >
-              <div className="flex justify-between items-center text-xs">
-                <span className="font-semibold text-gray-200">{hit.recipient}</span>
-                <span className="text-[10px] text-gray-400">{hit.status}</span>
-              </div>
-              <div className="text-xs text-gray-400 truncate mt-0.5">{hit.subject}</div>
+      <div className="relative" ref={filterRef}>
+        <button
+          onClick={() => setFilterOpen(!filterOpen)}
+          title="Filter by status"
+          className={`p-2 rounded-full border transition-colors ${
+            statusFilter !== 'ALL'
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+              : 'border-zinc-200 bg-white text-zinc-500 hover:text-zinc-800 hover:bg-zinc-50'
+          }`}
+        >
+          <Filter className="h-3.5 w-3.5" />
+        </button>
+
+        {filterOpen && (
+          <div className="absolute right-0 top-full mt-1.5 z-50 bg-white rounded-xl border border-zinc-200 shadow-lg py-1 w-44 text-xs">
+            <div className="px-3 py-1.5 border-b border-zinc-100 text-[10px] font-bold text-zinc-400 uppercase">
+              Filter by Status
             </div>
-          ))}
-        </div>
+            {statuses.map((s) => (
+              <button
+                key={s.value}
+                onClick={() => {
+                  if (onStatusFilterChange) onStatusFilterChange(s.value);
+                  setFilterOpen(false);
+                }}
+                className={`w-full text-left px-3 py-1.5 transition-colors flex items-center justify-between ${
+                  statusFilter === s.value
+                    ? 'font-semibold text-emerald-700 bg-emerald-50'
+                    : 'text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900'
+                }`}
+              >
+                <span>{s.label}</span>
+                {statusFilter === s.value && <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {onRefresh && (
+        <button
+          onClick={onRefresh}
+          title="Refresh emails"
+          className="p-2 rounded-full border border-zinc-200 bg-white text-zinc-500 hover:text-zinc-800 hover:bg-zinc-50 transition-colors"
+        >
+          <RotateCw className="h-3.5 w-3.5" />
+        </button>
       )}
     </div>
   );
 };
-

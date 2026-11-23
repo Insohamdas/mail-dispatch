@@ -1,145 +1,261 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React, { useState, useEffect, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { TopSearchBar } from '../../components/layout/TopSearchBar';
-import { UserMenu } from '../../components/layout/UserMenu';
-import { SlackConnectBtn } from '../../components/layout/SlackConnectBtn';
-import { SenderQuotaBars } from '../../components/widgets/SenderQuotaBars';
 import { EmailList } from '../../components/emails/EmailList';
-import { useAuth } from '../../hooks/useAuth';
-import { useEmails } from '../../hooks/useEmails';
-import { Plus, Clock, Send, AlertCircle } from 'lucide-react';
+import { EmailDetailView } from '../../components/emails/EmailDetailView';
+import { ComposeView } from '../../components/compose/ComposeView';
+import {
+  useUser,
+  useEmails,
+  useEmailSearch,
+  useEmailDetail,
+  useSlackStatus,
+} from '../../hooks/useDashboardData';
+import { EmailItem } from '../../types';
+import { toast } from 'sonner';
+
+interface UrlSyncProps {
+  onTabChange: (tab: 'scheduled' | 'sent') => void;
+  onViewChange: (view: 'list' | 'compose' | 'detail') => void;
+}
+
+function DashboardUrlSync({ onTabChange, onViewChange }: UrlSyncProps) {
+  const searchParams = useSearchParams();
+
+  useEffect(() => {
+    const slackParam = searchParams.get('slack');
+    if (slackParam === 'connected') {
+      toast.success('Slack workspace connected successfully! Rate-limit alerts active.');
+    } else if (slackParam === 'error') {
+      toast.error('Slack OAuth connection was cancelled or encountered an error.');
+    }
+
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'sent' || tabParam === 'scheduled') {
+      onTabChange(tabParam);
+    }
+
+    const composeParam = searchParams.get('compose');
+    if (composeParam === 'true') {
+      onViewChange('compose');
+    }
+  }, [searchParams, onTabChange, onViewChange]);
+
+  return null;
+}
 
 export default function DashboardPage() {
-  const { user, refetch: refetchUser } = useAuth();
   const [activeTab, setActiveTab] = useState<'scheduled' | 'sent'>('scheduled');
+  const [view, setView] = useState<'list' | 'compose' | 'detail'>('list');
+  const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
+
   const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState('ALL');
 
-  const { data, isLoading, refetch } = useEmails(activeTab, page);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
 
-  const emails = data?.emails || [];
-  const pagination = data?.pagination;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const { data: user } = useUser();
+  const { data: slackStatus, refetch: refetchSlack } = useSlackStatus();
+
+  const emailsQuery = useEmails(
+    statusFilter !== 'ALL' ? statusFilter : activeTab,
+    page,
+    20
+  );
+
+  const scheduledCountQuery = useEmails('scheduled', 1, 1);
+  const sentCountQuery = useEmails('sent', 1, 1);
+
+  const searchQueryResult = useEmailSearch(
+    debouncedQuery,
+    statusFilter !== 'ALL' ? statusFilter : undefined,
+    page,
+    20
+  );
+
+  const emailDetailQuery = useEmailDetail(selectedEmailId);
+
+  const isSearchActive = debouncedQuery.length > 0;
+  const activeDataset = isSearchActive ? searchQueryResult.data : emailsQuery.data;
+  const isLoading = isSearchActive ? searchQueryResult.isLoading : emailsQuery.isLoading;
+
+  const searchHits = searchQueryResult.data?.items || searchQueryResult.data?.hits || [];
+
+  const emails: EmailItem[] = isSearchActive
+    ? searchHits.map((hit: any) => ({
+        id: hit.id,
+        recipient: hit.recipient,
+        senderId: hit.senderEmail || hit.senderId || '',
+        campaignId: hit.campaignId || '',
+        subject: hit.subject,
+        body: hit.body || '',
+        bodySnippet: hit.body || '',
+        status: hit.status,
+        scheduledAt: hit.scheduledAt,
+        sentAt: hit.sentAt,
+        previewUrl: hit.previewUrl,
+        sender: hit.sender || {
+          id: hit.senderEmail || 'sender',
+          email: hit.senderEmail || 'sender@example.com',
+          displayName: (hit.senderEmail || 'sender').split('@')[0],
+          hourlyLimit: 50,
+          minDelayMs: 2000,
+        },
+      }))
+    : emailsQuery.data?.emails || [];
+
+  const pagination =
+    activeDataset && 'pagination' in activeDataset
+      ? activeDataset.pagination
+      : {
+          page: 1,
+          limit: 20,
+          total: emails.length,
+          totalPages: 1,
+        };
+
+  const handleSelectEmail = (item: EmailItem) => {
+    setSelectedEmailId(item.id);
+    setView('detail');
+  };
+
+  const handleRefresh = () => {
+    if (isSearchActive) {
+      searchQueryResult.refetch();
+    } else {
+      emailsQuery.refetch();
+    }
+    scheduledCountQuery.refetch();
+    sentCountQuery.refetch();
+    toast.info('Refreshed email dispatches');
+  };
+
+  if (view === 'compose') {
+    return (
+      <div className="min-h-screen bg-white">
+        <Suspense fallback={null}>
+          <DashboardUrlSync onTabChange={setActiveTab} onViewChange={setView} />
+        </Suspense>
+        <ComposeView
+          onBack={() => setView('list')}
+          onScheduledSuccess={() => {
+            setView('list');
+            handleRefresh();
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (view === 'detail' && selectedEmailId) {
+    if (emailDetailQuery.isLoading) {
+      return (
+        <div className="min-h-screen bg-white p-8 max-w-5xl mx-auto flex items-center justify-center">
+          <p className="text-xs text-zinc-400">Loading email details...</p>
+        </div>
+      );
+    }
+
+    if (emailDetailQuery.data?.email) {
+      return (
+        <div className="min-h-screen bg-white">
+          <Suspense fallback={null}>
+            <DashboardUrlSync onTabChange={setActiveTab} onViewChange={setView} />
+          </Suspense>
+          <EmailDetailView
+            email={emailDetailQuery.data.email}
+            onBack={() => {
+              setView('list');
+              setSelectedEmailId(null);
+            }}
+            onRefresh={() => {
+              emailDetailQuery.refetch();
+              handleRefresh();
+            }}
+          />
+        </div>
+      );
+    }
+  }
 
   return (
-    <div className="flex min-h-screen bg-[#090d16] text-gray-100">
-      <Sidebar />
+    <div className="flex min-h-screen bg-white text-zinc-900 font-sans antialiased">
+      <Suspense fallback={null}>
+        <DashboardUrlSync onTabChange={setActiveTab} onViewChange={setView} />
+      </Suspense>
 
-      <main className="flex-1 flex flex-col min-w-0">
-        {/* Top Header */}
-        <header className="h-16 border-b border-gray-800/80 px-6 flex items-center justify-between bg-[#0b101c]/80 backdrop-blur-md sticky top-0 z-40">
-          <TopSearchBar />
-          <div className="flex items-center space-x-4">
-            <SlackConnectBtn integration={user?.slackIntegration} onRefresh={refetchUser} />
-            <UserMenu user={user} />
-          </div>
+      <Sidebar
+        user={user ?? null}
+        slackStatus={slackStatus}
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          setSearchQuery('');
+          setStatusFilter('ALL');
+          setPage(1);
+        }}
+        scheduledCount={scheduledCountQuery.data?.pagination?.total ?? 0}
+        sentCount={sentCountQuery.data?.pagination?.total ?? 0}
+        onRefreshSlack={refetchSlack}
+        onComposeClick={() => setView('compose')}
+      />
+
+      <main className="flex-1 flex flex-col min-w-0 bg-white">
+        <header className="h-16 border-b border-zinc-100 px-6 sm:px-8 flex items-center justify-between bg-white sticky top-0 z-30">
+          <TopSearchBar
+            value={searchQuery}
+            onChange={setSearchQuery}
+            statusFilter={statusFilter}
+            onStatusFilterChange={(val) => {
+              setStatusFilter(val);
+              setPage(1);
+            }}
+            onRefresh={handleRefresh}
+            tookMs={isSearchActive ? searchQueryResult.data?.tookMs : undefined}
+            totalResults={isSearchActive ? searchQueryResult.data?.total : undefined}
+            isSearching={isSearchActive && searchQueryResult.isLoading}
+          />
         </header>
 
-        {/* Body Content */}
-        <div className="p-6 space-y-6 max-w-7xl mx-auto w-full">
-          {/* Top Banner / Actions */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-xl font-bold text-white tracking-tight">Campaign Scheduler</h1>
-              <p className="text-xs text-gray-400 mt-0.5">
-                Multi-sender rate-limited cold outreach with BullMQ delayed queues.
-              </p>
-            </div>
-
-            <Link
-              href="/compose"
-              className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition-colors shrink-0"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Compose Campaign</span>
-            </Link>
-          </div>
-
-          {/* Live Redis Quota Bars */}
-          <SenderQuotaBars />
-
-          {/* Table Container */}
-          <div className="rounded-2xl border border-gray-800 bg-[#0e1626]/80 overflow-hidden shadow-sm">
-            {/* Tabs */}
-            <div className="flex items-center justify-between border-b border-gray-800 px-4 pt-3">
-              <div className="flex space-x-4">
-                <button
-                  onClick={() => {
-                    setActiveTab('scheduled');
-                    setPage(1);
-                  }}
-                  className={`pb-3 text-xs font-semibold flex items-center space-x-1.5 border-b-2 transition-colors ${
-                    activeTab === 'scheduled'
-                      ? 'border-blue-500 text-blue-400'
-                      : 'border-transparent text-gray-400 hover:text-gray-200'
-                  }`}
-                >
-                  <Clock className="h-3.5 w-3.5" />
-                  <span>Scheduled & Rate-Limited</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    setActiveTab('sent');
-                    setPage(1);
-                  }}
-                  className={`pb-3 text-xs font-semibold flex items-center space-x-1.5 border-b-2 transition-colors ${
-                    activeTab === 'sent'
-                      ? 'border-blue-500 text-blue-400'
-                      : 'border-transparent text-gray-400 hover:text-gray-200'
-                  }`}
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>Sent Dispatches</span>
-                </button>
-              </div>
-
-              {pagination && (
-                <div className="text-[11px] text-gray-400 pb-3">
-                  Showing {emails.length} of {pagination.total} emails
-                </div>
-              )}
-            </div>
-
-            {/* Email List */}
-            <EmailList
-              emails={emails}
-              isLoading={isLoading}
-              onRefresh={refetch}
-              emptyTitle={
-                activeTab === 'scheduled'
-                  ? 'No scheduled or rate-limited emails'
-                  : 'No sent emails yet'
-              }
-            />
-
-            {/* Pagination footer */}
-            {pagination && pagination.totalPages > 1 && (
-              <div className="flex justify-between items-center p-3 border-t border-gray-800 text-xs text-gray-400">
-                <button
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page <= 1}
-                  className="px-3 py-1 rounded bg-gray-800 hover:bg-gray-700 disabled:opacity-40"
-                >
-                  Previous
-                </button>
-                <span>
-                  Page {page} of {pagination.totalPages}
-                </span>
-                <button
-                  onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
-                  disabled={page >= pagination.totalPages}
-                  className="px-3 py-1 rounded bg-gray-800 hover:bg-gray-700 disabled:opacity-40"
-                >
-                  Next
-                </button>
-              </div>
-            )}
-          </div>
+        <div className="flex-1 overflow-y-auto">
+          <EmailList
+            emails={emails}
+            isLoading={isLoading}
+            onSelect={handleSelectEmail}
+            onRefresh={handleRefresh}
+            page={page}
+            totalPages={pagination.totalPages || 1}
+            totalItems={pagination.total || 0}
+            onPageChange={setPage}
+            emptyTitle={
+              isSearchActive
+                ? `No emails found for "${debouncedQuery}"`
+                : activeTab === 'scheduled'
+                ? 'No scheduled dispatches'
+                : 'No sent emails yet'
+            }
+            emptyDescription={
+              isSearchActive
+                ? 'Try searching with a different recipient, subject, or keyword.'
+                : activeTab === 'scheduled'
+                ? 'Click the Compose button above to schedule your next email campaign.'
+                : 'Emails will appear here once processed and dispatched by the queue workers.'
+            }
+          />
         </div>
       </main>
     </div>
   );
 }
-

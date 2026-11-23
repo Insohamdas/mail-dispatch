@@ -5,70 +5,116 @@ export interface User {
   email: string;
   name: string;
   avatarUrl?: string | null;
-  slackIntegration?: SlackIntegration | null;
-}
-
-export interface SlackIntegration {
-  id: string;
-  teamId: string;
-  teamName: string;
-  channelName: string;
-  connectedAt: string;
+  googleId?: string;
+  slackIntegration?: SlackStatus | null;
 }
 
 export interface Sender {
   id: string;
-  email: string;
   displayName: string;
-  smtpHost: string;
-  smtpPort: number;
-  hourlyLimit: number;
-  minDelayMs: number;
-  isActive: boolean;
+  email: string;
+  smtpHost?: string;
+  hourlyLimit?: number;
+  minDelayMs?: number;
 }
 
-export interface Campaign {
+export interface EmailItem {
   id: string;
-  subject: string;
-  bodyTemplate: string;
-  startTime: string;
-  delayBetweenMs: number;
-  hourlyLimit: number;
-  totalLeads: number;
-  createdAt: string;
-}
-
-export interface Email {
-  id: string;
-  campaignId: string;
-  senderId: string;
-  sender?: Sender;
   recipient: string;
   subject: string;
   body: string;
+  bodySnippet?: string;
   status: EmailStatus;
   scheduledAt: string;
   sentAt?: string | null;
-  messageId?: string | null;
   previewUrl?: string | null;
   errorMessage?: string | null;
-  createdAt: string;
-  updatedAt: string;
+  sender?: Sender;
+  senderEmail?: string;
+  campaignId?: string;
+  senderId?: string;
 }
 
-export interface SenderQuota {
+export type Email = EmailItem;
+
+export interface EmailDetail extends EmailItem {
+  campaignId: string;
   senderId: string;
-  displayName: string;
-  email: string;
-  hourlyLimit: number;
-  currentHourUsage: number;
-  percentageUsed: number;
-  minDelayMs: number;
+  campaign?: {
+    id: string;
+    subject: string;
+    bodyTemplate: string;
+    delayBetweenMs: number;
+    hourlyLimit: number;
+    createdAt?: string;
+  };
 }
 
-export interface SearchResult {
-  hits: Email[];
+export interface PaginatedEmailsResponse {
+  emails: EmailItem[];
+  items?: EmailItem[];
+  pagination: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+  counts: {
+    scheduled: number;
+    sent: number;
+  };
+}
+
+export interface SearchEmailsResponse {
+  items: EmailItem[];
+  hits?: EmailItem[];
   total: number;
   tookMs: number;
 }
 
+export type SearchResult = SearchEmailsResponse;
+
+export interface SenderQuota {
+  id: string;
+  senderId?: string;
+  email: string;
+  displayName: string;
+  used: number;
+  currentHourUsage?: number;
+  limit: number;
+  hourlyLimit?: number;
+  minDelayMs: number;
+  resetsAt: string;
+  minutesUntilReset?: number;
+  percentageUsed?: number;
+}
+
+export interface SlackStatus {
+  connected: boolean;
+  teamName?: string;
+  channelName?: string;
+  connectedAt?: string;
+}
+
+export interface ParsedRecipient {
+  email: string;
+  variables?: Record<string, string>;
+}
+
+export interface SchedulePayload {
+  subject: string;
+  bodyTemplate: string;
+  recipients: ParsedRecipient[];
+  startTime: string;
+  delayBetweenMs: number;
+  hourlyLimit: number;
+  senderId?: string;
+}
+
+export interface ScheduleResponse {
+  success: boolean;
+  campaignId: string;
+  totalScheduled: number;
+  sendersUsed?: number;
+  senderCount?: number;
+}

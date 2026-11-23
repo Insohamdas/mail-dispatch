@@ -1,5 +1,5 @@
 import { Worker, DelayedError, Job } from 'bullmq';
-import { redisConnection, redisClient } from '../config/redis';
+import { redisConnection } from '../config/redis';
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import {
@@ -11,6 +11,7 @@ import {
 import { sendEmailViaSender } from '../mail/smtpPool';
 import { EMAIL_QUEUE_NAME, EmailJobData } from './emailQueue';
 import { updateEmailInIndex } from '../search/searchService';
+import { notifyRateLimitHit } from '../slack/slackService';
 
 export const emailWorker = new Worker<EmailJobData>(
   EMAIL_QUEUE_NAME,
@@ -25,15 +26,7 @@ export const emailWorker = new Worker<EmailJobData>(
       where: { id: emailId },
       include: {
         sender: true,
-        campaign: {
-          include: {
-            user: {
-              include: {
-                slackIntegration: true,
-              },
-            },
-          },
-        },
+        campaign: true,
       },
     });
 
@@ -71,22 +64,15 @@ export const emailWorker = new Worker<EmailJobData>(
           scheduledAt: new Date(targetTs),
         }).catch(() => {});
 
-        const webhookUrl = email.campaign.user.slackIntegration?.webhookUrl;
-        if (webhookUrl) {
-          try {
-            const lockKey = `slack_alert:${email.sender.id}:${hourWindow}`;
-            const lock = await redisClient.set(lockKey, '1', 'EX', 3600, 'NX');
-            if (lock === 'OK') {
-              await fetch(webhookUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  text: `⚠️ Rate limit reached for sender ${email.sender.email} (${effectiveLimit} emails/hr). Remaining campaign emails deferred to next hour window.`,
-                }),
-              });
-            }
-          } catch {}
-        }
+        // Safely notify Slack if configured for this campaign's user
+        await notifyRateLimitHit({
+          userId: email.campaign.userId,
+          senderEmail: email.sender.email,
+          senderId: email.sender.id,
+          hourWindow,
+          hourlyLimit: effectiveLimit,
+          nextHourIso: new Date(nextHourStartMs).toISOString(),
+        }).catch(() => {});
 
         await job.moveToDelayed(targetTs, token);
         throw new DelayedError();

@@ -9,12 +9,13 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        background: '#090d16',
-        card: '#111827',
-        border: '#1f2937',
         primary: {
-          DEFAULT: '#3b82f6',
-          hover: '#2563eb',
+          50: '#ecfdf5',
+          100: '#d1fae5',
+          200: '#a7f3d0',
+          500: '#10b981',
+          600: '#059669',
+          700: '#047857',
         },
       },
     },
@@ -22,4 +23,3 @@ const config: Config = {
   plugins: [],
 };
 export default config;
-

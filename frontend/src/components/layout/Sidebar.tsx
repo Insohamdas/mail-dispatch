@@ -2,73 +2,129 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Mail, Clock, Send, BarChart3, Settings, ExternalLink, Sparkles } from 'lucide-react';
+import { Clock, Send, Sparkles } from 'lucide-react';
+import { UserMenu } from './UserMenu';
+import { SlackConnectBtn } from './SlackConnectBtn';
+import { SenderQuotaBars } from '../widgets/SenderQuotaBars';
+import { User, SlackStatus } from '../../types';
 
-export const Sidebar: React.FC = () => {
-  const pathname = usePathname();
+export interface SidebarProps {
+  user: User | null;
+  slackStatus?: SlackStatus | null;
+  activeTab: 'scheduled' | 'sent';
+  onTabChange: (tab: 'scheduled' | 'sent') => void;
+  scheduledCount?: number;
+  sentCount?: number;
+  onRefreshSlack?: () => void;
+  onComposeClick?: () => void;
+}
 
-  const links = [
-    { name: 'Dashboard', href: '/dashboard', icon: BarChart3 },
-    { name: 'New Campaign', href: '/compose', icon: Sparkles },
-    { name: 'Scheduled', href: '/dashboard?tab=scheduled', icon: Clock },
-    { name: 'Sent Emails', href: '/dashboard?tab=sent', icon: Send },
-  ];
-
+export const Sidebar: React.FC<SidebarProps> = ({
+  user,
+  slackStatus,
+  activeTab,
+  onTabChange,
+  scheduledCount = 0,
+  sentCount = 0,
+  onRefreshSlack,
+  onComposeClick,
+}) => {
   return (
-    <aside className="w-64 border-r border-gray-800 bg-[#0c121e] flex flex-col justify-between p-4 shrink-0 h-screen sticky top-0">
-      <div>
-        <div className="flex items-center space-x-3 px-3 py-4 mb-6">
-          <div className="h-9 w-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-lg shadow-blue-500/30">
-            <Mail className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-base font-bold text-white tracking-tight">ReachInbox</h1>
-            <p className="text-xs text-gray-400 font-medium">Job Scheduler</p>
+    <aside className="w-64 border-r border-zinc-200/80 bg-white flex flex-col justify-between p-4 shrink-0 h-screen sticky top-0 overflow-y-auto">
+      <div className="space-y-4">
+        <div className="flex items-center px-2 pt-2">
+          <div className="font-mono text-2xl font-black tracking-tight text-zinc-900 select-none">
+            0N8
           </div>
         </div>
 
-        <nav className="space-y-1">
-          {links.map((link) => {
-            const Icon = link.icon;
-            const isActive = pathname === link.href || (link.href.includes('?') && pathname === '/dashboard');
-            return (
-              <Link
-                key={link.name}
-                href={link.href}
-                className={`flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-blue-600/15 text-blue-400 border border-blue-500/20'
-                    : 'text-gray-400 hover:bg-gray-800/60 hover:text-gray-200'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{link.name}</span>
-              </Link>
-            );
-          })}
-        </nav>
+        <UserMenu user={user} />
+
+        {onComposeClick ? (
+          <button
+            onClick={onComposeClick}
+            className="w-full border-[1.5px] border-[#00a854] text-[#00a854] hover:bg-[#00a854]/5 active:bg-[#00a854]/10 rounded-full py-2 px-4 text-center text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-1.5"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#00a854]" />
+            <span>Compose</span>
+          </button>
+        ) : (
+          <Link
+            href="/compose"
+            className="w-full border-[1.5px] border-[#00a854] text-[#00a854] hover:bg-[#00a854]/5 active:bg-[#00a854]/10 rounded-full py-2 px-4 text-center text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-1.5"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#00a854]" />
+            <span>Compose</span>
+          </Link>
+        )}
+
+        <div className="space-y-1 pt-2">
+          <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase px-2 mb-2">
+            CORE
+          </p>
+
+          <button
+            onClick={() => onTabChange('scheduled')}
+            className={`w-full flex items-center justify-between rounded-full px-3.5 py-2 text-xs transition-colors ${
+              activeTab === 'scheduled'
+                ? 'bg-[#dff5e5] text-zinc-900 font-semibold shadow-xs'
+                : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 font-medium'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Clock className="h-3.5 w-3.5" />
+              <span>Scheduled</span>
+            </div>
+            <span
+              className={`text-xs tabular-nums ${
+                activeTab === 'scheduled' ? 'text-zinc-900 font-semibold' : 'text-zinc-400'
+              }`}
+            >
+              {scheduledCount}
+            </span>
+          </button>
+
+          <button
+            onClick={() => onTabChange('sent')}
+            className={`w-full flex items-center justify-between rounded-full px-3.5 py-2 text-xs transition-colors ${
+              activeTab === 'sent'
+                ? 'bg-[#dff5e5] text-zinc-900 font-semibold shadow-xs'
+                : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 font-medium'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Send className="h-3.5 w-3.5" />
+              <span>Sent</span>
+            </div>
+            <span
+              className={`text-xs tabular-nums ${
+                activeTab === 'sent' ? 'text-zinc-900 font-semibold' : 'text-zinc-400'
+              }`}
+            >
+              {sentCount}
+            </span>
+          </button>
+        </div>
+
+        <div className="pt-2">
+          <SenderQuotaBars />
+        </div>
       </div>
 
-      <div className="space-y-2 pt-4 border-t border-gray-800/80">
-        <a
-          href="http://localhost:5000/admin/queues"
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold text-gray-400 hover:text-white hover:bg-gray-800/50 transition-colors"
-        >
-          <span className="flex items-center space-x-2">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>Bull Board Telemetry</span>
-          </span>
-          <ExternalLink className="h-3.5 w-3.5" />
-        </a>
+      <div className="space-y-2 pt-4 border-t border-zinc-100">
+        <SlackConnectBtn status={slackStatus} onRefresh={onRefreshSlack} />
 
-        <div className="px-3 py-2 text-[11px] text-gray-500">
-          ReachInbox Scheduler v1.0.0
+        <div className="text-center pt-1">
+          <a
+            href="http://localhost:4000/admin/queues"
+            target="_blank"
+            rel="noreferrer"
+            className="text-[10px] text-zinc-400 hover:text-zinc-600 transition-colors font-mono"
+          >
+            Bull Board Telemetry ↗
+          </a>
         </div>
       </div>
     </aside>
   );
 };
-

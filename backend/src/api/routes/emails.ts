@@ -133,6 +133,7 @@ emailsRouter.get('/', async (req: Request, res: Response, next: NextFunction) =>
 
     return res.json({
       emails,
+      items: emails,
       pagination: {
         total,
         page,

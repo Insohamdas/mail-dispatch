@@ -86,11 +86,36 @@ reachinbox-scheduler/
 - [x] `backend/src/services/scheduleService.ts` (Case-insensitive deduplication, template variable interpolation, round-robin multi-sender distribution, staggered hourly-window pre-allocation, single transaction createMany in batches of 500, enqueueEmailJobs, non-blocking bulkIndexEmails)
 - [x] `backend/src/services/quotaService.ts` (getSenderQuotas live Redis usage and reset ISO string calculation)
 - [x] `backend/src/api/idempotency.ts` (Express idempotency middleware using `idem:{userId}:{key}` with 24h TTL, 409 on PROCESSING lock, cached response replay)
-- [x] `backend/src/auth/authMiddleware.ts` (Phase 3 requireAuth dev-user upsert stub)
+- [x] `backend/src/auth/authMiddleware.ts` (requireAuth dev-user upsert stub removed in Phase 4)
 - [x] `backend/src/api/routes/emails.ts` (POST /schedule, GET /search registered before GET /:id, GET / with tab filters and sidebar counts, GET /:id, POST /:id/retry with BullMQ job removal)
 - [x] `backend/src/api/routes/senders.ts` (GET /quotas and GET /)
 - [x] `backend/src/index.ts` (Express server mounting cors, json limit 10mb, cookieParser, /health verifying Postgres+Redis+ES, /admin/queues Bull Board, /api routes behind requireAuth, ensureEmailsIndex on boot)
 - [x] TypeScript verification (`npx tsc --noEmit` exit code 0)
+
+### Phase 4: Google OAuth 2.0, JWT Cookie Auth, Slack OAuth v2 & Rate-Limit Alerts — [COMPLETED]
+- [x] `backend/src/auth/jwt.ts` (`AUTH_COOKIE_NAME = 'reachinbox_token'`, signAuthToken, verifyAuthToken, 7-day expiry)
+- [x] `backend/src/auth/google.ts` & `authRoutes.ts` (Google OAuth 2.0 flow with Redis state parameter, `/me`, `/logout`)
+- [x] `backend/src/auth/authMiddleware.ts` (Strict requireAuth returning 401 Unauthorized for missing/invalid tokens, dev stub removed)
+- [x] `backend/src/slack/slackRoutes.ts` & `slackService.ts` (Slack OAuth v2, disconnect endpoint, live Incoming Webhook rate-limit alerts)
+- [x] `backend/src/slack/slackAlert.ts` (Hourly per-sender alert deduplication via Redis `SET ... NX EX 3600`)
+- [x] `backend/src/queue/emailWorker.ts` (Wired notifyRateLimitHit on `HOUR_FULL` branch, dynamic DB lookup for zero-restart reconnect)
+- [x] All Phase 4 verification checks passed (Strict 401s, JWT Cookie auth, Slack deduplication)
+
+### Phase 5: Next.js Premium Dashboard UI, Matching Figma Layout & Elasticsearch Search — [COMPLETED]
+- [x] Design system alignment (Clean white canvas, emerald primary accent, zinc surfaces, Inter font)
+- [x] `frontend/src/app/login/page.tsx` (Google OAuth authentication, email inputs, emerald Login button, Suspense boundary)
+- [x] `frontend/src/components/layout/Sidebar.tsx` (0N8 logo, UserMenu pill card, green outline Compose pill, CORE Scheduled/Sent counters, SenderQuotaBars, SlackConnectBtn)
+- [x] `frontend/src/components/layout/TopSearchBar.tsx` (Pill search bar with ES tookMs latency indicator, filter dropdown, and refresh button)
+- [x] `frontend/src/components/widgets/SenderQuotaBars.tsx` (Live Redis usage meter, hourly limit, progress bar, and countdown to hourly reset)
+- [x] `frontend/src/components/emails/StatusBadge.tsx` (Soft amber pill with time for Scheduled/Rate-limited, soft zinc pill for Sent, soft red for Failed)
+- [x] `frontend/src/components/emails/EmailRow.tsx` (Single-line row with recipient, status badge, bold subject, muted snippet, preview link, retry button, star)
+- [x] `frontend/src/components/emails/EmailList.tsx` (Paginated list container with loading skeletons and empty state)
+- [x] `frontend/src/components/emails/EmailDetailView.tsx` (Back navigation, subject title, sender info, body, rate-limit status card, Ethereal preview pill, attachments)
+- [x] `frontend/src/components/compose/RecipientChips.tsx` (Green outline chips, +N badge, text input, and Upload List CSV/TXT parser with variable detection)
+- [x] `frontend/src/components/compose/SendLaterPopover.tsx` (Datetime-local picker, quick presets, Cancel and Done buttons)
+- [x] `frontend/src/components/compose/ComposeView.tsx` & `frontend/src/app/compose/page.tsx` (From selector, To chips, Delay and Hourly limit inputs, floating pill formatting toolbar, spacious textarea)
+- [x] `frontend/src/app/dashboard/page.tsx` (Full dashboard coordinator managing list, compose, and detail views, debounced ES search, and toasts)
+- [x] Zero TypeScript errors (`npx tsc --noEmit` exit code 0) & successful production build (`npm run build` exit code 0)
 
 ---
 
@@ -127,9 +152,9 @@ reachinbox-scheduler/
 - [x] `errorHandler.ts`: Centralized error catching and JSON formatting.
 
 ### 6. Authentication (`backend/src/auth/`)
-- [x] `google.ts`: Passport Google OAuth2 strategy configuration.
-- [x] `jwt.ts`: Token issuance, verification, and HTTP-only cookie management.
-- [x] `authMiddleware.ts`: Route protection verifying JWT claims.
+- [x] `authRoutes.ts`: Native Google OAuth2 flow with Redis-backed state validation, `/me`, and `/logout`.
+- [x] `jwt.ts`: Token issuance, verification (`signAuthToken`, `verifyAuthToken`), and HTTP-only cookie management (`AUTH_COOKIE_NAME`).
+- [x] `authMiddleware.ts`: Strict route protection verifying JWT claims and returning 401 Unauthorized for missing/invalid credentials.
 
 ### 7. Queue Subsystem (`backend/src/queue/`)
 - [x] `emailQueue.ts`: BullMQ Queue instance with delayed retry policies.
@@ -150,9 +175,8 @@ reachinbox-scheduler/
 - [x] `emailSearch.ts`: Handles bulk async log indexing and instant multi-field search queries (`tookMs` telemetry).
 
 ### 11. Slack Integration (`backend/src/slack/`)
-- [x] `slackAuth.ts`: Slack OAuth v2 authorize and callback token exchange.
-- [x] `slackAlert.ts`: Rate-limit alerts formatted as Slack Block Kit cards, deduplicated with Redis locks (`SET slack_alert:... 1 NX EX 3600`).
-- [x] `disconnect.ts`: Unlink Slack channel from user account.
+- [x] `slackRoutes.ts`: Slack OAuth v2 flow (`incoming-webhook`), status inquiry, and idempotent disconnect endpoint.
+- [x] `slackService.ts`: Live Slack Block Kit rate-limit alerts with per-sender hourly deduplication (`SET slack_alert:... 1 NX EX 3600`) and dynamic DB lookup for zero-restart reconnects.
 
 ### 12. AI Assistants (`backend/src/ai/`)
 - [x] `autocomplete.ts`: OpenAI `gpt-4o-mini` prompt completion projecting inline ghost suggestions on `Tab`.

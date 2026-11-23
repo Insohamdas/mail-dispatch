@@ -1,6 +1,5 @@
 import React from 'react';
-import { clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { cn } from '../../lib/utils';
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   variant?: 'default' | 'success' | 'warning' | 'error' | 'info';
@@ -12,20 +11,19 @@ export const Badge: React.FC<BadgeProps> = ({
   variant = 'default',
   ...props
 }) => {
-  const baseStyles = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold';
+  const baseStyles = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium tracking-tight';
 
   const variants = {
-    default: 'bg-gray-800 text-gray-300 border border-gray-700',
-    success: 'bg-emerald-950 text-emerald-400 border border-emerald-800',
-    warning: 'bg-amber-950 text-amber-400 border border-amber-800',
-    error: 'bg-rose-950 text-rose-400 border border-rose-800',
-    info: 'bg-blue-950 text-blue-400 border border-blue-800',
+    default: 'bg-zinc-100 text-zinc-700 border border-zinc-200/60',
+    success: 'bg-emerald-50 text-emerald-800 border border-emerald-200/60',
+    warning: 'bg-[#fef3c7] text-[#92400e]',
+    error: 'bg-rose-50 text-rose-700 border border-rose-200/60',
+    info: 'bg-blue-50 text-blue-700 border border-blue-200/60',
   };
 
   return (
-    <span className={twMerge(clsx(baseStyles, variants[variant], className))} {...props}>
+    <span className={cn(baseStyles, variants[variant], className)} {...props}>
       {children}
     </span>
   );
 };
-
