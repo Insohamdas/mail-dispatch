@@ -1,0 +1,91 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum EmailStatus {
+  SCHEDULED
+  RATE_LIMITED
+  SENDING
+  SENT
+  FAILED
+}
+
+model User {
+  id               String            @id @default(cuid())
+  googleId         String            @unique
+  email            String            @unique
+  name             String
+  avatarUrl        String?
+  createdAt        DateTime          @default(now())
+  campaigns        Campaign[]
+  slackIntegration SlackIntegration?
+}
+
+model SlackIntegration {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamId      String
+  teamName    String
+  channelName String
+  webhookUrl  String
+  accessToken String
+  connectedAt DateTime @default(now())
+}
+
+model Sender {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  displayName String
+  smtpHost    String   @default("smtp.ethereal.email")
+  smtpPort    Int      @default(587)
+  smtpUser    String
+  smtpPass    String
+  hourlyLimit Int      @default(50)
+  minDelayMs  Int      @default(2000)
+  isActive    Boolean  @default(true)
+  emails      Email[]
+}
+
+model Campaign {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject        String
+  bodyTemplate   String
+  startTime      DateTime
+  delayBetweenMs Int
+  hourlyLimit    Int
+  totalLeads     Int
+  createdAt      DateTime @default(now())
+  emails         Email[]
+}
+
+model Email {
+  id                  String      @id @default(cuid())
+  campaignId          String
+  campaign            Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  senderId            String
+  sender              Sender      @relation(fields: [senderId], references: [id])
+  recipient           String
+  subject             String
+  body                String
+  status              EmailStatus @default(SCHEDULED)
+  scheduledAt         DateTime
+  processingStartedAt DateTime?
+  sentAt              DateTime?
+  messageId           String?
+  previewUrl          String?
+  errorMessage        String?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  @@unique([campaignId, recipient])
+  @@index([status, scheduledAt])
+  @@index([senderId, status])
+}
