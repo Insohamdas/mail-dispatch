@@ -1,0 +1,184 @@
+import { elasticsearchClient } from '../config/elasticsearch';
+
+export const EMAILS_INDEX = 'emails';
+
+export interface EmailSearchDocument {
+  id: string;
+  userId: string;
+  campaignId: string;
+  senderEmail: string;
+  recipient: string;
+  subject: string;
+  body: string;
+  status: string;
+  previewUrl?: string | null;
+  scheduledAt: string | Date;
+  sentAt?: string | Date | null;
+}
+
+export interface SearchEmailsParams {
+  userId: string;
+  q?: string;
+  status?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface SearchEmailsResult {
+  items: EmailSearchDocument[];
+  total: number;
+  tookMs: number;
+}
+
+export async function ensureEmailsIndex(): Promise<void> {
+  try {
+    const exists = await elasticsearchClient.indices.exists({ index: EMAILS_INDEX });
+    if (!exists) {
+      await elasticsearchClient.indices.create({
+        index: EMAILS_INDEX,
+        mappings: {
+          properties: {
+            id: { type: 'keyword' },
+            userId: { type: 'keyword' },
+            campaignId: { type: 'keyword' },
+            senderEmail: { type: 'keyword' },
+            status: { type: 'keyword' },
+            previewUrl: { type: 'keyword' },
+            recipient: {
+              type: 'text',
+              fields: { keyword: { type: 'keyword' } },
+            },
+            subject: { type: 'text' },
+            body: { type: 'text' },
+            scheduledAt: { type: 'date' },
+            sentAt: { type: 'date' },
+          },
+        },
+      });
+      console.log(`Created Elasticsearch index: ${EMAILS_INDEX}`);
+    }
+  } catch (err: any) {
+    console.warn(`ensureEmailsIndex warning: ${err.message}`);
+  }
+}
+
+export async function bulkIndexEmails(docs: EmailSearchDocument[]): Promise<void> {
+  if (!docs || docs.length === 0) return;
+
+  const CHUNK_SIZE = 500;
+  for (let i = 0; i < docs.length; i += CHUNK_SIZE) {
+    const chunk = docs.slice(i, i + CHUNK_SIZE);
+    try {
+      const operations = chunk.flatMap((doc) => [
+        { index: { _index: EMAILS_INDEX, _id: doc.id } },
+        {
+          id: doc.id,
+          userId: doc.userId,
+          campaignId: doc.campaignId,
+          senderEmail: doc.senderEmail,
+          recipient: doc.recipient,
+          subject: doc.subject,
+          body: doc.body,
+          status: doc.status,
+          previewUrl: doc.previewUrl || null,
+          scheduledAt: doc.scheduledAt instanceof Date ? doc.scheduledAt.toISOString() : doc.scheduledAt,
+          sentAt: doc.sentAt instanceof Date ? doc.sentAt.toISOString() : doc.sentAt || null,
+        },
+      ]);
+
+      await elasticsearchClient.bulk({ operations, refresh: false });
+    } catch (err: any) {
+      console.warn(`bulkIndexEmails batch failed: ${err.message}`);
+    }
+  }
+}
+
+export async function updateEmailInIndex(
+  id: string,
+  fields: Partial<EmailSearchDocument>
+): Promise<void> {
+  try {
+    const doc: Record<string, any> = { ...fields };
+    if (doc.scheduledAt instanceof Date) {
+      doc.scheduledAt = doc.scheduledAt.toISOString();
+    }
+    if (doc.sentAt instanceof Date) {
+      doc.sentAt = doc.sentAt.toISOString();
+    }
+
+    await elasticsearchClient.update({
+      index: EMAILS_INDEX,
+      id,
+      doc,
+    });
+  } catch {}
+}
+
+export async function searchEmails(params: SearchEmailsParams): Promise<SearchEmailsResult> {
+  const startTime = Date.now();
+  const { userId, q, status, page = 1, limit = 20 } = params;
+
+  try {
+    const filter: any[] = [{ term: { userId } }];
+    if (status && status !== 'all') {
+      filter.push({ term: { status: status.toUpperCase() } });
+    }
+
+    let queryClause: any;
+    if (q && q.trim().length > 0) {
+      queryClause = {
+        bool: {
+          must: [
+            {
+              multi_match: {
+                query: q.trim(),
+                fields: [
+                  'recipient^3',
+                  'recipient.keyword^4',
+                  'subject^2',
+                  'body',
+                  'senderEmail^2',
+                ],
+                fuzziness: 'AUTO',
+                prefix_length: 2,
+              },
+            },
+          ],
+          filter,
+        },
+      };
+    } else {
+      queryClause = {
+        bool: {
+          must: [{ match_all: {} }],
+          filter,
+        },
+      };
+    }
+
+    const from = Math.max(0, (page - 1) * limit);
+    const result = await elasticsearchClient.search({
+      index: EMAILS_INDEX,
+      from,
+      size: limit,
+      query: queryClause,
+      sort: [{ scheduledAt: 'desc' }],
+    });
+
+    const tookMs = Date.now() - startTime;
+    const items = result.hits.hits.map((hit) => hit._source as EmailSearchDocument);
+    const total =
+      typeof result.hits.total === 'number'
+        ? result.hits.total
+        : result.hits.total?.value ?? items.length;
+
+    return { items, total, tookMs };
+  } catch (err: any) {
+    console.warn(`searchEmails error: ${err.message}`);
+    return {
+      items: [],
+      total: 0,
+      tookMs: Date.now() - startTime,
+    };
+  }
+}
