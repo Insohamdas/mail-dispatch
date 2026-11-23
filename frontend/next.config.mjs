@@ -7,8 +7,12 @@ const nextConfig = {
   async rewrites() {
     return [
       {
-        source: '/Google.png',
-        destination: '/google.png',
+        source: '/google.png',
+        destination: '/Google.png',
+      },
+      {
+        source: '/google.svg',
+        destination: '/Google.svg',
       },
     ];
   },

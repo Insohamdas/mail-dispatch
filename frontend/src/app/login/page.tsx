@@ -47,7 +47,17 @@ export default function LoginPage() {
           href={`${API_URL}/api/auth/google`}
           className="w-full bg-[#e8f5e9] hover:bg-[#dcedc8] text-zinc-800 text-sm font-medium py-3 px-4 rounded-xl flex items-center justify-center gap-2.5 transition-colors shadow-sm border border-emerald-100"
         >
-          <img src="/google.png" alt="Google" className="w-[18px] h-[18px] object-contain" />
+          <img
+            src="/Google.png"
+            alt="Google"
+            className="w-[18px] h-[18px] object-contain"
+            onError={(e) => {
+              const target = e.currentTarget;
+              if (!target.src.endsWith('/Google.svg')) {
+                target.src = '/Google.svg';
+              }
+            }}
+          />
           <span>Login with Google</span>
         </a>
 
