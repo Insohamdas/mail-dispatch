@@ -18,7 +18,7 @@ export function useEmails(status: string = 'scheduled', page: number = 1) {
   return useQuery<EmailsResponse>({
     queryKey: ['emails', status, page],
     queryFn: () => fetchApi<EmailsResponse>(`/api/emails?status=${status}&page=${page}&limit=15`),
-    refetchInterval: 3000, // Live poll every 3 seconds for schedule progress
+    refetchInterval: 3000,
   });
 }
 

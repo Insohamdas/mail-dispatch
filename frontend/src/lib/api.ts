@@ -1,6 +1,8 @@
 import {
   User,
   EmailDetail,
+  EmailStatus,
+  EmailUpdate,
   PaginatedEmailsResponse,
   SearchEmailsResponse,
   SenderQuota,
@@ -12,7 +14,7 @@ import {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
-export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function requestApi(endpoint: string, options: RequestInit = {}): Promise<Response> {
   const url = `${API_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
   const res = await fetch(url, {
@@ -41,7 +43,12 @@ export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): 
     throw new Error(errorData.error || errorData.message || 'API request failed');
   }
 
-  return res.json();
+  return res;
+}
+
+export async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> {
+  const response = await requestApi(endpoint, options);
+  return response.json();
 }
 
 export async function getMe(): Promise<{ user: User }> {
@@ -77,6 +84,25 @@ export async function searchEmails(params: {
 
 export async function getEmailById(id: string): Promise<{ email: EmailDetail }> {
   return fetchApi<{ email: EmailDetail }>(`/api/emails/${id}`);
+}
+
+export async function updateEmail(id: string, changes: EmailUpdate): Promise<{ success?: boolean; starred?: boolean }> {
+  return fetchApi(`/api/emails/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(changes),
+  });
+}
+
+export async function deleteEmail(id: string, status: EmailStatus): Promise<{ success: boolean }> {
+  return fetchApi(`/api/emails/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function getEmailAttachment(emailId: string, attachmentId: string): Promise<Blob> {
+  const response = await requestApi(`/api/emails/${encodeURIComponent(emailId)}/attachments/${encodeURIComponent(attachmentId)}`);
+  return response.blob();
 }
 
 export async function scheduleEmails(payload: SchedulePayload): Promise<ScheduleResponse> {
@@ -115,5 +141,76 @@ export async function getSlackStatus(): Promise<SlackStatus> {
 export async function disconnectSlack(): Promise<{ ok: boolean; connected: boolean }> {
   return fetchApi<{ ok: boolean; connected: boolean }>('/api/slack/disconnect', {
     method: 'DELETE',
+  });
+}
+
+
+export interface QueueStats {
+  queueName: string;
+  concurrency: number;
+  isPaused: boolean;
+  counts: {
+    active: number;
+    delayed: number;
+    waiting: number;
+    completed: number;
+    failed: number;
+    paused: number;
+    total: number;
+  };
+  timestamp: string;
+}
+
+export interface QueueJobItem {
+  id: string;
+  name: string;
+  emailId: string;
+  recipient: string;
+  subject: string;
+  senderEmail: string;
+  dbStatus: string;
+  state: 'active' | 'delayed' | 'waiting' | 'completed' | 'failed';
+  delay: number;
+  timestamp: number;
+  processedOn?: number;
+  finishedOn?: number;
+  attemptsMade: number;
+  failedReason?: string;
+  stacktrace?: string[];
+}
+
+export interface QueueJobsResponse {
+  jobs: QueueJobItem[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export async function getQueueStats(): Promise<QueueStats> {
+  return fetchApi<QueueStats>('/api/queue/stats');
+}
+
+export async function getQueueJobs(
+  status: string = 'all',
+  page: number = 1,
+  limit: number = 25
+): Promise<QueueJobsResponse> {
+  return fetchApi<QueueJobsResponse>(
+    `/api/queue/jobs?status=${status}&page=${page}&limit=${limit}`
+  );
+}
+
+export async function retryQueueJob(id: string): Promise<{ success: boolean; message: string }> {
+  return fetchApi<{ success: boolean; message: string }>(`/api/queue/retry/${id}`, {
+    method: 'POST',
+  });
+}
+
+export async function retryAllQueueJobs(): Promise<{ success: boolean; retriedCount: number }> {
+  return fetchApi<{ success: boolean; retriedCount: number }>('/api/queue/retry-all', {
+    method: 'POST',
   });
 }

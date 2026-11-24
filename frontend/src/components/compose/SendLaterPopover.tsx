@@ -1,30 +1,41 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
-import { Calendar, Clock, ChevronDown } from 'lucide-react';
+import React, { useState, useRef, useEffect, useId } from 'react';
+import { CalendarDays, Clock } from 'lucide-react';
+import { formatLocalDateTimeInput } from '../../lib/utils';
+import styles from './SendLaterPopover.module.css';
+
+const getTomorrowAt = (hour: number) => {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  date.setHours(hour, 0, 0, 0);
+  return date;
+};
+
+const presets = [
+  { label: 'In 2 minutes', getDate: () => new Date(Date.now() + 2 * 60_000) },
+  { label: 'In 1 hour', getDate: () => new Date(Date.now() + 60 * 60_000) },
+  { label: 'Tomorrow, 10:00 AM', getDate: () => getTomorrowAt(10) },
+  { label: 'Tomorrow, 2:00 PM', getDate: () => getTomorrowAt(14) },
+];
+
+const buttonFocusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700';
 
 export interface SendLaterPopoverProps {
-  scheduledTime: Date;
   onChange: (d: Date) => void;
-  isOpen: boolean;
   onClose: () => void;
   onSendNow?: () => void;
 }
 
 export const SendLaterPopover: React.FC<SendLaterPopoverProps> = ({
-  scheduledTime,
   onChange,
-  isOpen,
   onClose,
   onSendNow,
 }) => {
   const popoverRef = useRef<HTMLDivElement>(null);
+  const dateInputId = useId();
 
-  const [draftDate, setDraftDate] = useState<Date>(scheduledTime);
-
-  useEffect(() => {
-    setDraftDate(scheduledTime);
-  }, [scheduledTime, isOpen]);
+  const [draftDate, setDraftDate] = useState(() => new Date(Date.now() + 10 * 60_000));
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -32,35 +43,11 @@ export const SendLaterPopover: React.FC<SendLaterPopoverProps> = ({
         onClose();
       }
     };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
+    document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen, onClose]);
+  }, [onClose]);
 
-  if (!isOpen) return null;
-
-  const getTomorrowAt = (hours: number, minutes = 0) => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    d.setHours(hours, minutes, 0, 0);
-    return d;
-  };
-
-  const getInMinutes = (mins: number) => {
-    return new Date(Date.now() + mins * 60000);
-  };
-
-  const presets = [
-    { label: 'In 2 minutes (Quick Test)', date: getInMinutes(2) },
-    { label: 'Tomorrow, 10:00 AM', date: getTomorrowAt(10, 0) },
-    { label: 'Tomorrow, 11:00 AM', date: getTomorrowAt(11, 0) },
-    { label: 'Tomorrow, 3:00 PM', date: getTomorrowAt(15, 0) },
-  ];
-
-  const isoString = new Date(draftDate.getTime() - draftDate.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
+  const isoString = formatLocalDateTimeInput(draftDate);
 
   const handleApply = () => {
     onChange(draftDate);
@@ -70,16 +57,17 @@ export const SendLaterPopover: React.FC<SendLaterPopoverProps> = ({
   return (
     <div
       ref={popoverRef}
-      className="absolute right-0 top-full mt-2 z-50 w-80 bg-white rounded-2xl shadow-xl border border-zinc-200/90 p-5 text-xs text-zinc-800 animate-in fade-in zoom-in-95 duration-100"
+      className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-3rem)] rounded-2xl border border-zinc-200 bg-white p-5 text-zinc-800 shadow-xl"
     >
-      <h3 className="text-sm font-bold text-zinc-900 mb-3">Send Later</h3>
+      <h3 className="mb-4 text-base font-semibold leading-5 text-zinc-950">Send Later</h3>
 
-      <div className="relative mb-4">
-        <label className="text-[11px] font-semibold text-zinc-500 mb-1 block">
+      <div className="mb-4">
+        <label htmlFor={dateInputId} className="mb-1.5 block text-xs font-medium text-zinc-600">
           Pick date & time
         </label>
-        <div className="relative flex items-center">
+        <div className="group relative">
           <input
+            id={dateInputId}
             type="datetime-local"
             value={isoString}
             onChange={(e) => {
@@ -88,37 +76,47 @@ export const SendLaterPopover: React.FC<SendLaterPopoverProps> = ({
                 setDraftDate(parsed);
               }
             }}
-            className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs text-zinc-800 font-medium focus:outline-none focus:border-emerald-500 focus:bg-white transition-colors"
+            className={`${styles.dateInput} w-full min-w-0 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[13px] leading-5 text-zinc-900 transition-colors focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-100`}
           />
+          <span
+            aria-hidden="true"
+            className={`${styles.calendarIcon} pointer-events-none absolute right-2 top-1/2 h-7 w-7 -translate-y-1/2 place-items-center rounded-md bg-emerald-50 text-emerald-800 transition-colors group-hover:bg-emerald-100 group-focus-within:bg-emerald-100`}
+          >
+            <CalendarDays className="h-4 w-4" strokeWidth={1.75} />
+          </span>
         </div>
       </div>
 
-      <div className="space-y-1 mb-5">
-        <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1 px-1">
-          Quick Presets
+      <div className="mb-4 space-y-1">
+        <p className="mb-1.5 text-xs font-medium text-zinc-600">
+          Quick presets
         </p>
-        {presets.map((preset, idx) => (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => setDraftDate(preset.date)}
-            className={`w-full text-left px-3 py-2 rounded-lg transition-colors flex items-center justify-between text-xs ${
-              Math.abs(draftDate.getTime() - preset.date.getTime()) < 60000
-                ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200'
-                : 'text-zinc-700 hover:bg-zinc-100'
-            }`}
-          >
-            <span>{preset.label}</span>
-            <Clock className="h-3 w-3 text-zinc-400" />
-          </button>
-        ))}
+        {presets.map(({ label, getDate }) => {
+          const isSelected = Math.abs(draftDate.getTime() - getDate().getTime()) < 60_000;
+          return (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => setDraftDate(getDate())}
+              className={`group flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-left text-[13px] font-medium leading-5 transition-colors ${buttonFocusClass} ${
+                isSelected
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-transparent text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950'
+              }`}
+            >
+              <span>{label}</span>
+              <Clock aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${isSelected ? 'text-emerald-700' : 'text-zinc-400 group-hover:text-zinc-600'}`} />
+            </button>
+          );
+        })}
       </div>
 
       <div className="flex items-center justify-between pt-3 border-t border-zinc-100">
         <button
           type="button"
           onClick={onClose}
-          className="text-xs font-semibold text-zinc-500 hover:text-zinc-800 px-3 py-1.5 transition-colors"
+          className={`rounded-full px-3 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 ${buttonFocusClass}`}
         >
           Cancel
         </button>
@@ -131,7 +129,7 @@ export const SendLaterPopover: React.FC<SendLaterPopoverProps> = ({
                 onSendNow();
                 onClose();
               }}
-              className="text-xs font-semibold text-zinc-700 hover:text-zinc-900 px-3 py-1.5 rounded-full hover:bg-zinc-100 transition-colors"
+              className={`rounded-full px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-900 ${buttonFocusClass}`}
             >
               Send Now
             </button>
@@ -140,7 +138,7 @@ export const SendLaterPopover: React.FC<SendLaterPopoverProps> = ({
           <button
             type="button"
             onClick={handleApply}
-            className="border-[1.5px] border-[#00a854] text-[#00a854] hover:bg-[#00a854]/5 rounded-full px-5 py-1 text-xs font-semibold transition-colors"
+            className={`rounded-full border border-[#00a854] px-4 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-50 ${buttonFocusClass}`}
           >
             Done
           </button>

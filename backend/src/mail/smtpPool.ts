@@ -1,5 +1,6 @@
 import nodemailer, { Transporter } from 'nodemailer';
 import { Sender } from '@prisma/client';
+import { escapeEmailHtml } from './formatEmailBody';
 
 const transporterPool = new Map<string, Transporter>();
 
@@ -8,6 +9,7 @@ export interface SendEmailPayload {
   subject: string;
   text: string;
   html?: string;
+  attachments?: { filename: string; content: Buffer; contentType?: string | null }[];
 }
 
 export interface SendEmailResult {
@@ -48,7 +50,13 @@ export async function sendEmailViaSender(
     to: payload.to,
     subject: payload.subject,
     text: payload.text,
-    html: payload.html || `<div style="font-family: sans-serif; line-height: 1.6;">${payload.text.replace(/\n/g, '<br/>')}</div>`,
+    attachments: payload.attachments?.map(({ filename, content, contentType }) => ({
+      filename,
+      content,
+      contentType: contentType && contentType !== 'application/octet-stream' ? contentType : undefined,
+      contentDisposition: 'attachment',
+    })),
+    html: payload.html || `<div style="font-family: sans-serif; line-height: 1.6;">${escapeEmailHtml(payload.text).replace(/\n/g, '<br/>')}</div>`,
   });
 
   const preview = nodemailer.getTestMessageUrl(info);

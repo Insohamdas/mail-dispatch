@@ -1,16 +1,43 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { EmailStatus, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../config/prisma';
 import { idempotencyMiddleware } from '../idempotency';
 import { scheduleCampaign } from '../../services/scheduleService';
-import { searchEmails, updateEmailInIndex } from '../../search/searchService';
-import { emailQueue, enqueueEmailJobs } from '../../queue/emailQueue';
+import { removeEmailFromIndex, searchEmails, updateEmailInIndex } from '../../search/searchService';
+import { emailQueue, enqueueEmailJobs, pendingEmailStatuses, syncEmailJobSchedule } from '../../queue/emailQueue';
+import { sanitizeEmailBody } from '../../mail/formatEmailBody';
 
 export const emailsRouter = Router();
+
+const maxAttachmentBytes = 5 * 1024 * 1024;
+const editEmailSchema = z.object({
+  recipient: z.string().trim().email().transform((value) => value.toLowerCase()),
+  subject: z.string().trim().min(1),
+  scheduledAt: z.string().datetime().transform((value) => new Date(value)).optional(),
+  body: z.object({ text: z.string().refine((value) => value.trim().length > 0), html: z.string() }).optional(),
+});
+const updateEmailSchema = z.union([
+  z.object({ starred: z.boolean() }).strict(),
+  editEmailSchema.strict(),
+]);
+const deleteEmailSchema = z.object({ status: z.nativeEnum(EmailStatus) });
+const attachmentSchema = z.object({
+  filename: z.string().min(1).max(255).regex(/^[^/\\\x00-\x1f\x7f]+$/, 'Invalid attachment filename'),
+  contentType: z.string().max(127).regex(/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i)
+    .transform((value) => value.toLowerCase())
+    .optional(),
+  content: z.string()
+    .max(Math.ceil(maxAttachmentBytes / 3) * 4)
+    .regex(/^[A-Za-z0-9+/]*={0,2}$/, 'Invalid attachment content')
+    .refine((value) => value.length % 4 === 0, 'Invalid attachment content')
+    .transform((value) => Buffer.from(value, 'base64')),
+});
 
 const scheduleSchema = z.object({
   subject: z.string().min(1, 'Subject is required'),
   bodyTemplate: z.string().min(1, 'Email body is required'),
+  bodyHtmlTemplate: z.string().optional(),
   recipients: z
     .array(
       z.object({
@@ -28,6 +55,13 @@ const scheduleSchema = z.object({
   delayBetweenMs: z.coerce.number().min(0).default(2000),
   hourlyLimit: z.coerce.number().min(1).default(50),
   senderId: z.string().optional(),
+  attachments: z.array(attachmentSchema)
+    .max(10, 'Attach up to 10 files')
+    .refine(
+      (files) => files.reduce((total, file) => total + file.content.length, 0) <= maxAttachmentBytes,
+      'Attachments must total 5 MB or less'
+    )
+    .optional(),
 });
 
 emailsRouter.post(
@@ -42,11 +76,13 @@ emailsRouter.post(
         userId,
         subject: validated.subject,
         bodyTemplate: validated.bodyTemplate,
+        bodyHtmlTemplate: validated.bodyHtmlTemplate,
         recipients: validated.recipients,
         startTime: validated.startTime,
         delayBetweenMs: validated.delayBetweenMs,
         hourlyLimit: validated.hourlyLimit,
         senderId: validated.senderId,
+        attachments: validated.attachments,
       });
 
       return res.status(201).json({
@@ -63,7 +99,6 @@ emailsRouter.post(
   }
 );
 
-// Note: /search must precede /:id to avoid interpreting "search" as an email ID
 emailsRouter.get('/search', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = (req as any).user.id;
@@ -80,7 +115,16 @@ emailsRouter.get('/search', async (req: Request, res: Response, next: NextFuncti
       limit,
     });
 
-    return res.json(result);
+    const currentEmails = await prisma.email.findMany({
+      where: { id: { in: result.items.map(({ id }) => id) }, campaign: { userId } },
+      select: { id: true, starred: true, recipient: true, subject: true, body: true, status: true, sentAt: true, previewUrl: true, scheduledAt: true },
+    });
+    const currentById = new Map(currentEmails.map((email) => [email.id, email]));
+    const items = result.items.flatMap((hit) => {
+      const email = currentById.get(hit.id);
+      return email ? [{ ...hit, ...email }] : [];
+    });
+    return res.json({ ...result, items });
   } catch (err) {
     next(err);
   }
@@ -160,7 +204,9 @@ emailsRouter.get('/:id', async (req: Request, res: Response, next: NextFunction)
       },
       include: {
         sender: true,
-        campaign: true,
+        campaign: {
+          include: { attachments: { select: { id: true, filename: true, contentType: true } } },
+        },
       },
     });
 
@@ -169,6 +215,110 @@ emailsRouter.get('/:id', async (req: Request, res: Response, next: NextFunction)
     }
 
     return res.json({ email });
+  } catch (err) {
+    next(err);
+  }
+});
+
+emailsRouter.get('/:id/attachments/:attachmentId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user.id;
+    const attachment = await prisma.campaignAttachment.findFirst({
+      where: {
+        id: req.params.attachmentId,
+        campaign: { userId, emails: { some: { id: req.params.id } } },
+      },
+      select: { filename: true, content: true },
+    });
+
+    if (!attachment) {
+      return res.status(404).json({ error: 'Attachment not found' });
+    }
+
+    return res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' })
+      .attachment(attachment.filename)
+      .type('application/octet-stream')
+      .send(attachment.content);
+  } catch (err) {
+    next(err);
+  }
+});
+
+emailsRouter.patch('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  const where = { id: req.params.id, campaign: { userId: (req as any).user.id } };
+  try {
+    const update = updateEmailSchema.parse(req.body);
+    if ('starred' in update) {
+      const result = await prisma.email.updateMany({ where, data: { starred: update.starred } });
+      return result.count
+        ? res.json(update)
+        : res.status(404).json({ error: 'Email not found' });
+    }
+
+    const { recipient, subject, body, scheduledAt } = update;
+    if (scheduledAt && !(scheduledAt.getTime() > Date.now())) {
+      return res.status(400).json({ error: 'Choose a scheduled time in the future.' });
+    }
+    const result = await prisma.email.updateMany({
+      where: { ...where, status: { in: pendingEmailStatuses } },
+      data: {
+        recipient,
+        subject,
+        ...(scheduledAt && { scheduledAt, status: EmailStatus.SCHEDULED }),
+        ...(body && { body: body.text, bodyHtml: sanitizeEmailBody(body.html) || null }),
+      },
+    });
+    if (!result.count) {
+      const email = await prisma.email.findFirst({ where, select: { id: true } });
+      return email
+        ? res.status(409).json({ error: 'Only emails awaiting delivery can be edited' })
+        : res.status(404).json({ error: 'Email not found' });
+    }
+
+    if (scheduledAt) {
+      try {
+        await syncEmailJobSchedule(req.params.id);
+      } catch (err) {
+        console.error('Unable to update the scheduled job:', err);
+        return res.status(503).json({ error: 'The new time was saved. The queue could not be updated. Try saving again.' });
+      }
+    }
+    await updateEmailInIndex(req.params.id, {
+      recipient,
+      subject,
+      ...(body && { body: body.text }),
+      ...(scheduledAt && { scheduledAt, status: EmailStatus.SCHEDULED }),
+    }, true);
+    return res.json({ success: true });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      return res.status(409).json({ error: 'This recipient already has an email in this campaign' });
+    }
+    next(err);
+  }
+});
+
+emailsRouter.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  const where = { id: req.params.id, campaign: { userId: (req as any).user.id } };
+  try {
+    const { status } = deleteEmailSchema.parse(req.body);
+    if (status === 'SENDING') {
+      return res.status(409).json({ error: 'This email is currently being sent' });
+    }
+
+    const result = await prisma.email.deleteMany({
+      where: { ...where, status: { in: pendingEmailStatuses.includes(status) ? pendingEmailStatuses : [status] } },
+    });
+    if (!result.count) {
+      const email = await prisma.email.findFirst({ where, select: { id: true } });
+      return email
+        ? res.status(409).json({ error: 'The email status changed. Refresh and try again.' })
+        : res.status(404).json({ error: 'Email not found' });
+    }
+
+    emailQueue.remove(`email:${req.params.id}`).catch(() => {});
+    await removeEmailFromIndex(req.params.id);
+    return res.json({ success: true });
   } catch (err) {
     next(err);
   }

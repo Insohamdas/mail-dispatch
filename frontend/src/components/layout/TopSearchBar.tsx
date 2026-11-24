@@ -57,20 +57,20 @@ export const TopSearchBar: React.FC<TopSearchBarProps> = ({
             value={value}
             onChange={(e) => onChange(e.target.value)}
             placeholder="Search"
-            className="w-full bg-transparent text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+            className="w-full bg-transparent text-[13px] text-[#0d0d0d] placeholder:text-zinc-400 focus:outline-none tracking-[-0.01em]"
           />
 
           {value && (
             <button
               onClick={() => onChange('')}
-              className="text-zinc-400 hover:text-zinc-600 p-0.5 rounded-full"
+              className="text-zinc-400 hover:text-zinc-600 p-0.5 rounded-full cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
 
           {value && tookMs !== undefined && (
-            <span className="ml-2 inline-flex items-center gap-0.5 text-[10px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0">
+            <span className="ml-2 inline-flex items-center gap-0.5 text-[11px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0">
               <Zap className="h-2.5 w-2.5" />
               <span>{tookMs}ms</span>
             </span>

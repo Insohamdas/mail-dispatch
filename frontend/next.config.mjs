@@ -1,4 +1,3 @@
-/** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   images: {
@@ -6,6 +5,10 @@ const nextConfig = {
   },
   async rewrites() {
     return [
+      {
+        source: '/favicon.ico',
+        destination: '/favicon.svg',
+      },
       {
         source: '/google.png',
         destination: '/Google.png',

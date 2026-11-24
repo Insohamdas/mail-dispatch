@@ -2,17 +2,19 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Clock, Send, Sparkles } from 'lucide-react';
+import { Clock, Send } from 'lucide-react';
 import { UserMenu } from './UserMenu';
-import { SlackConnectBtn } from './SlackConnectBtn';
 import { SenderQuotaBars } from '../widgets/SenderQuotaBars';
 import { User, SlackStatus } from '../../types';
 
 export interface SidebarProps {
   user: User | null;
+  isLoadingUser?: boolean;
   slackStatus?: SlackStatus | null;
   activeTab: 'scheduled' | 'sent';
   onTabChange: (tab: 'scheduled' | 'sent') => void;
+  activeView?: 'list' | 'compose' | 'detail' | 'queue';
+  onViewChange?: (view: 'list' | 'compose' | 'detail' | 'queue') => void;
   scheduledCount?: number;
   sentCount?: number;
   onRefreshSlack?: () => void;
@@ -21,53 +23,66 @@ export interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   user,
+  isLoadingUser = false,
   slackStatus,
   activeTab,
   onTabChange,
+  activeView = 'list',
+  onViewChange,
   scheduledCount = 0,
   sentCount = 0,
   onRefreshSlack,
   onComposeClick,
 }) => {
+  const isScheduledActive = (activeView === 'list' || !activeView) && activeTab === 'scheduled';
+  const isSentActive = (activeView === 'list' || !activeView) && activeTab === 'sent';
+
   return (
     <aside className="w-64 border-r border-zinc-200/80 bg-white flex flex-col justify-between p-4 shrink-0 h-screen sticky top-0 overflow-y-auto">
       <div className="space-y-4">
-        <div className="flex items-center px-2 pt-2">
-          <div className="font-mono text-2xl font-black tracking-tight text-zinc-900 select-none">
-            0N8
-          </div>
+        <div className="flex items-center justify-start px-0 pt-1 pb-1">
+          <Link href="/dashboard" className="inline-block">
+            <img
+              src="/dispatch.svg"
+              alt="Dispatch"
+              className="h-10 w-auto object-contain object-left cursor-pointer"
+            />
+          </Link>
         </div>
 
-        <UserMenu user={user} />
+        <UserMenu user={user} isLoading={isLoadingUser} />
 
         {onComposeClick ? (
           <button
+            type="button"
             onClick={onComposeClick}
-            className="w-full border-[1.5px] border-[#00a854] text-[#00a854] hover:bg-[#00a854]/5 active:bg-[#00a854]/10 rounded-full py-2 px-4 text-center text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-1.5"
+            className="w-full border-[1.5px] border-[#00a854] text-[#00a854] hover:bg-[#00a854]/5 active:bg-[#00a854]/10 rounded-full py-2 px-4 text-center text-[13px] font-medium tracking-[-0.01em] transition-all shadow-xs flex items-center justify-center cursor-pointer"
           >
-            <Sparkles className="h-3.5 w-3.5 text-[#00a854]" />
             <span>Compose</span>
           </button>
         ) : (
           <Link
             href="/compose"
-            className="w-full border-[1.5px] border-[#00a854] text-[#00a854] hover:bg-[#00a854]/5 active:bg-[#00a854]/10 rounded-full py-2 px-4 text-center text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-1.5"
+            className="w-full border-[1.5px] border-[#00a854] text-[#00a854] hover:bg-[#00a854]/5 active:bg-[#00a854]/10 rounded-full py-2 px-4 text-center text-[13px] font-medium tracking-[-0.01em] transition-all shadow-xs flex items-center justify-center"
           >
-            <Sparkles className="h-3.5 w-3.5 text-[#00a854]" />
             <span>Compose</span>
           </Link>
         )}
 
         <div className="space-y-1 pt-2">
-          <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase px-2 mb-2">
+          <p className="text-xs font-medium text-zinc-400 px-3 mb-1.5">
             CORE
           </p>
 
           <button
-            onClick={() => onTabChange('scheduled')}
-            className={`w-full flex items-center justify-between rounded-full px-3.5 py-2 text-xs transition-colors ${
-              activeTab === 'scheduled'
-                ? 'bg-[#dff5e5] text-zinc-900 font-semibold shadow-xs'
+            type="button"
+            onClick={() => {
+              onTabChange('scheduled');
+              if (onViewChange) onViewChange('list');
+            }}
+            className={`w-full flex items-center justify-between rounded-xl px-3.5 py-2 text-[13px] font-medium tracking-[-0.01em] transition-colors cursor-pointer ${
+              isScheduledActive
+                ? 'bg-[#dff5e5] text-[#0d0d0d] font-semibold shadow-xs'
                 : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 font-medium'
             }`}
           >
@@ -77,7 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <span
               className={`text-xs tabular-nums ${
-                activeTab === 'scheduled' ? 'text-zinc-900 font-semibold' : 'text-zinc-400'
+                isScheduledActive ? 'text-[#0d0d0d] font-semibold' : 'text-zinc-400'
               }`}
             >
               {scheduledCount}
@@ -85,10 +100,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
 
           <button
-            onClick={() => onTabChange('sent')}
-            className={`w-full flex items-center justify-between rounded-full px-3.5 py-2 text-xs transition-colors ${
-              activeTab === 'sent'
-                ? 'bg-[#dff5e5] text-zinc-900 font-semibold shadow-xs'
+            type="button"
+            onClick={() => {
+              onTabChange('sent');
+              if (onViewChange) onViewChange('list');
+            }}
+            className={`w-full flex items-center justify-between rounded-xl px-3.5 py-2 text-[13px] font-medium tracking-[-0.01em] transition-colors cursor-pointer ${
+              isSentActive
+                ? 'bg-[#dff5e5] text-[#0d0d0d] font-semibold shadow-xs'
                 : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 font-medium'
             }`}
           >
@@ -98,7 +117,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <span
               className={`text-xs tabular-nums ${
-                activeTab === 'sent' ? 'text-zinc-900 font-semibold' : 'text-zinc-400'
+                isSentActive ? 'text-[#0d0d0d] font-semibold' : 'text-zinc-400'
               }`}
             >
               {sentCount}
@@ -108,21 +127,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <div className="pt-2">
           <SenderQuotaBars />
-        </div>
-      </div>
-
-      <div className="space-y-2 pt-4 border-t border-zinc-100">
-        <SlackConnectBtn status={slackStatus} onRefresh={onRefreshSlack} />
-
-        <div className="text-center pt-1">
-          <a
-            href="http://localhost:4000/admin/queues"
-            target="_blank"
-            rel="noreferrer"
-            className="text-[10px] text-zinc-400 hover:text-zinc-600 transition-colors font-mono"
-          >
-            Bull Board Telemetry ↗
-          </a>
         </div>
       </div>
     </aside>

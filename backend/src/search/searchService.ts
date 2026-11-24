@@ -95,7 +95,8 @@ export async function bulkIndexEmails(docs: EmailSearchDocument[]): Promise<void
 
 export async function updateEmailInIndex(
   id: string,
-  fields: Partial<EmailSearchDocument>
+  fields: Partial<EmailSearchDocument>,
+  refresh = false
 ): Promise<void> {
   try {
     const doc: Record<string, any> = { ...fields };
@@ -110,7 +111,14 @@ export async function updateEmailInIndex(
       index: EMAILS_INDEX,
       id,
       doc,
+      refresh,
     });
+  } catch {}
+}
+
+export async function removeEmailFromIndex(id: string): Promise<void> {
+  try {
+    await elasticsearchClient.delete({ index: EMAILS_INDEX, id, refresh: true });
   } catch {}
 }
 

@@ -9,7 +9,13 @@ import {
   getNextHourStartMs,
 } from '../rateLimiter';
 import { sendEmailViaSender } from '../mail/smtpPool';
-import { EMAIL_QUEUE_NAME, EmailJobData } from './emailQueue';
+import {
+  EMAIL_QUEUE_NAME,
+  EmailJobData,
+  getPendingEmailSchedule,
+  pendingEmailStatuses,
+  syncEmailJobSchedule,
+} from './emailQueue';
 import { updateEmailInIndex } from '../search/searchService';
 import { notifyRateLimitHit } from '../slack/slackService';
 
@@ -30,9 +36,28 @@ export const emailWorker = new Worker<EmailJobData>(
       },
     });
 
-    if (!email || email.status === 'SENT' || email.status === 'FAILED') {
+    if (!email || !pendingEmailStatuses.includes(email.status)) {
       return { skipped: true };
     }
+
+    const defer = async (target: number, expectedSchedule: Date) => {
+      await job.moveToDelayed(target, token);
+      try {
+        const current = await getPendingEmailSchedule(emailId);
+        if (current && current.getTime() !== expectedSchedule.getTime()) {
+          await syncEmailJobSchedule(emailId);
+        }
+      } catch (err) {
+        console.error('Unable to synchronize a delayed email:', err);
+      }
+      throw new DelayedError();
+    };
+
+    const deferIfPending = async () => {
+      const current = await getPendingEmailSchedule(emailId);
+      if (!current) return { skipped: true };
+      return defer(Math.max(Date.now(), current.getTime()), current);
+    };
 
     const hourWindow = getHourWindow();
     const nextHourStartMs = getNextHourStartMs();
@@ -41,6 +66,10 @@ export const emailWorker = new Worker<EmailJobData>(
     const effectiveDelay = Math.max(email.sender.minDelayMs, email.campaign.delayBetweenMs);
 
     try {
+      if (email.scheduledAt.getTime() > Date.now()) {
+        return await defer(email.scheduledAt.getTime(), email.scheduledAt);
+      }
+
       const reservation = await reserveSlotAndQuota({
         senderId: email.senderId,
         hourlyLimit: effectiveLimit,
@@ -51,20 +80,20 @@ export const emailWorker = new Worker<EmailJobData>(
         const jitter = Math.floor(Math.random() * 5000);
         const targetTs = nextHourStartMs + jitter;
 
-        await prisma.email.update({
-          where: { id: emailId },
+        const rescheduled = await prisma.email.updateMany({
+          where: { id: emailId, status: { in: pendingEmailStatuses }, scheduledAt: email.scheduledAt },
           data: {
             status: 'RATE_LIMITED',
             scheduledAt: new Date(targetTs),
           },
         });
+        if (!rescheduled.count) return await deferIfPending();
 
         updateEmailInIndex(emailId, {
           status: 'RATE_LIMITED',
           scheduledAt: new Date(targetTs),
         }).catch(() => {});
 
-        // Safely notify Slack if configured for this campaign's user
         await notifyRateLimitHit({
           userId: email.campaign.userId,
           senderEmail: email.sender.email,
@@ -74,21 +103,20 @@ export const emailWorker = new Worker<EmailJobData>(
           nextHourIso: new Date(nextHourStartMs).toISOString(),
         }).catch(() => {});
 
-        await job.moveToDelayed(targetTs, token);
-        throw new DelayedError();
+        return await defer(targetTs, new Date(targetTs));
       }
 
       if (reservation.status === 'WAIT') {
         const jitter = Math.floor(Math.random() * 200);
         const targetTs = reservation.nextTs + jitter;
-        await job.moveToDelayed(targetTs, token);
-        throw new DelayedError();
+        return await defer(targetTs, email.scheduledAt);
       }
 
       const claimResult = await prisma.email.updateMany({
         where: {
           id: email.id,
-          status: { in: ['SCHEDULED', 'RATE_LIMITED'] },
+          status: { in: pendingEmailStatuses },
+          scheduledAt: { lte: new Date() },
         },
         data: {
           status: 'SENDING',
@@ -98,13 +126,26 @@ export const emailWorker = new Worker<EmailJobData>(
 
       if (claimResult.count === 0) {
         await refundQuota(email.sender.id, hourWindow);
-        return { skipped: true };
+        return await deferIfPending();
       }
 
+      const [message, attachments] = await Promise.all([
+        prisma.email.findUniqueOrThrow({
+          where: { id: emailId },
+          select: { recipient: true, subject: true, body: true, bodyHtml: true },
+        }),
+        prisma.campaignAttachment.findMany({
+          where: { campaignId: email.campaignId },
+          select: { filename: true, content: true, contentType: true },
+        }),
+      ]);
+
       const sendResult = await sendEmailViaSender(email.sender, {
-        to: email.recipient,
-        subject: email.subject,
-        text: email.body,
+        to: message.recipient,
+        subject: message.subject,
+        text: message.body,
+        html: message.bodyHtml ?? undefined,
+        attachments,
       });
 
       await prisma.email.update({

@@ -1,7 +1,8 @@
 import { Queue, Job } from 'bullmq';
+import type { EmailStatus } from '@prisma/client';
 import { redisConnection } from '../config/redis';
+import { prisma } from '../config/prisma';
 
-// Permit custom jobId format with colon ('email:{id}') in BullMQ v5
 const originalValidateOptions = (Job as any).prototype.validateOptions;
 if (originalValidateOptions) {
   (Job as any).prototype.validateOptions = function () {
@@ -17,6 +18,7 @@ if (originalValidateOptions) {
 }
 
 export const EMAIL_QUEUE_NAME = 'email-send';
+export const pendingEmailStatuses: EmailStatus[] = ['SCHEDULED', 'RATE_LIMITED'];
 
 export interface EmailJobData {
   emailId: string;
@@ -57,5 +59,36 @@ export async function enqueueEmailJobs(
   for (let i = 0; i < jobs.length; i += CHUNK_SIZE) {
     const chunk = jobs.slice(i, i + CHUNK_SIZE);
     await emailQueue.addBulk(chunk);
+  }
+}
+
+export async function getPendingEmailSchedule(emailId: string): Promise<Date | undefined> {
+  const email = await prisma.email.findFirst({
+    where: { id: emailId, status: { in: pendingEmailStatuses } },
+    select: { scheduledAt: true },
+  });
+  return email?.scheduledAt;
+}
+
+export async function syncEmailJobSchedule(emailId: string): Promise<void> {
+  let scheduledAt = await getPendingEmailSchedule(emailId);
+
+  while (scheduledAt) {
+    const job = await emailQueue.getJob(`email:${emailId}`);
+    if (!job) {
+      await enqueueEmailJobs([{ id: emailId, scheduledAt }]);
+    } else {
+      if (!(await job.isDelayed())) return;
+      try {
+        await job.changeDelay(Math.max(0, scheduledAt.getTime() - Date.now()));
+      } catch (err) {
+        if (await job.isDelayed()) throw err;
+        return;
+      }
+    }
+
+    const current = await getPendingEmailSchedule(emailId);
+    if (current?.getTime() === scheduledAt.getTime()) return;
+    scheduledAt = current;
   }
 }

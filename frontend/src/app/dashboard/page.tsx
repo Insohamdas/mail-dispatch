@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { TopSearchBar } from '../../components/layout/TopSearchBar';
 import { EmailList } from '../../components/emails/EmailList';
 import { EmailDetailView } from '../../components/emails/EmailDetailView';
 import { ComposeView } from '../../components/compose/ComposeView';
+import { QueueTelemetryView } from '../../components/queue/QueueTelemetryView';
 import {
   useUser,
   useEmails,
@@ -17,40 +18,48 @@ import {
 import { EmailItem } from '../../types';
 import { toast } from 'sonner';
 
-interface UrlSyncProps {
-  onTabChange: (tab: 'scheduled' | 'sent') => void;
-  onViewChange: (view: 'list' | 'compose' | 'detail') => void;
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={null}>
+      <DashboardContent />
+    </Suspense>
+  );
 }
 
-function DashboardUrlSync({ onTabChange, onViewChange }: UrlSyncProps) {
+function DashboardContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const slackParam = searchParams.get('slack');
+  const tabParam = searchParams.get('tab');
+  const viewParam = searchParams.get('view');
+  const isComposing = searchParams.get('compose') === 'true';
+  const [activeTab, setActiveTab] = useState<'scheduled' | 'sent'>(
+    tabParam === 'sent' ? 'sent' : 'scheduled'
+  );
+  const [view, setView] = useState<'list' | 'compose' | 'detail' | 'queue'>(
+    viewParam === 'queue' ? 'queue' : 'list'
+  );
+  const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
 
   useEffect(() => {
-    const slackParam = searchParams.get('slack');
     if (slackParam === 'connected') {
       toast.success('Slack workspace connected successfully! Rate-limit alerts active.');
     } else if (slackParam === 'error') {
       toast.error('Slack OAuth connection was cancelled or encountered an error.');
     }
+  }, [slackParam]);
 
-    const tabParam = searchParams.get('tab');
+  useEffect(() => {
     if (tabParam === 'sent' || tabParam === 'scheduled') {
-      onTabChange(tabParam);
+      setActiveTab(tabParam);
     }
+  }, [tabParam]);
 
-    const composeParam = searchParams.get('compose');
-    if (composeParam === 'true') {
-      onViewChange('compose');
+  useEffect(() => {
+    if (viewParam === 'queue') {
+      setView('queue');
     }
-  }, [searchParams, onTabChange, onViewChange]);
-
-  return null;
-}
-
-export default function DashboardPage() {
-  const [activeTab, setActiveTab] = useState<'scheduled' | 'sent'>('scheduled');
-  const [view, setView] = useState<'list' | 'compose' | 'detail'>('list');
-  const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
+  }, [viewParam]);
 
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -66,7 +75,7 @@ export default function DashboardPage() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const { data: user } = useUser();
+  const { data: user, isLoading: isUserLoading } = useUser();
   const { data: slackStatus, refetch: refetchSlack } = useSlackStatus();
 
   const emailsQuery = useEmails(
@@ -103,6 +112,7 @@ export default function DashboardPage() {
         body: hit.body || '',
         bodySnippet: hit.body || '',
         status: hit.status,
+        starred: hit.starred,
         scheduledAt: hit.scheduledAt,
         sentAt: hit.sentAt,
         previewUrl: hit.previewUrl,
@@ -126,9 +136,32 @@ export default function DashboardPage() {
           totalPages: 1,
         };
 
+  useEffect(() => {
+    if (activeDataset && !isLoading && page > Math.max(1, pagination.totalPages)) {
+      setPage(Math.max(1, pagination.totalPages));
+    }
+  }, [activeDataset, isLoading, page, pagination.totalPages]);
+
   const handleSelectEmail = (item: EmailItem) => {
     setSelectedEmailId(item.id);
     setView('detail');
+  };
+
+  const openCompose = () => {
+    const params = new URLSearchParams(searchParams);
+    params.set('compose', 'true');
+    router.push(`/dashboard?${params.toString()}`, { scroll: false });
+  };
+
+  const closeCompose = () => {
+    const params = new URLSearchParams(searchParams);
+    params.delete('compose');
+    if (params.get('view') === 'queue') {
+      params.delete('view');
+    }
+    const query = params.toString();
+    setView('list');
+    router.replace(query ? `/dashboard?${query}` : '/dashboard', { scroll: false });
   };
 
   const handleRefresh = () => {
@@ -142,16 +175,13 @@ export default function DashboardPage() {
     toast.info('Refreshed email dispatches');
   };
 
-  if (view === 'compose') {
+  if (isComposing) {
     return (
       <div className="min-h-screen bg-white">
-        <Suspense fallback={null}>
-          <DashboardUrlSync onTabChange={setActiveTab} onViewChange={setView} />
-        </Suspense>
         <ComposeView
-          onBack={() => setView('list')}
+          onBack={closeCompose}
           onScheduledSuccess={() => {
-            setView('list');
+            closeCompose();
             handleRefresh();
           }}
         />
@@ -171,9 +201,6 @@ export default function DashboardPage() {
     if (emailDetailQuery.data?.email) {
       return (
         <div className="min-h-screen bg-white">
-          <Suspense fallback={null}>
-            <DashboardUrlSync onTabChange={setActiveTab} onViewChange={setView} />
-          </Suspense>
           <EmailDetailView
             email={emailDetailQuery.data.email}
             onBack={() => {
@@ -184,32 +211,63 @@ export default function DashboardPage() {
               emailDetailQuery.refetch();
               handleRefresh();
             }}
+            onDeleted={() => {
+              setView('list');
+              setSelectedEmailId(null);
+            }}
           />
         </div>
       );
     }
   }
 
+  if (view === 'queue') {
+    return (
+      <div className="flex min-h-screen bg-white text-zinc-900 font-sans antialiased">
+        <Sidebar
+          user={user ?? null}
+          isLoadingUser={isUserLoading}
+          slackStatus={slackStatus}
+          activeTab={activeTab}
+          onTabChange={(tab) => {
+            setActiveTab(tab);
+            setView('list');
+          }}
+          activeView={view}
+          onViewChange={setView}
+          scheduledCount={scheduledCountQuery.data?.pagination?.total ?? 0}
+          sentCount={sentCountQuery.data?.pagination?.total ?? 0}
+          onRefreshSlack={refetchSlack}
+          onComposeClick={openCompose}
+        />
+
+        <main className="flex-1 flex flex-col min-w-0 bg-[#fafafa]">
+          <QueueTelemetryView onBack={() => setView('list')} />
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-white text-zinc-900 font-sans antialiased">
-      <Suspense fallback={null}>
-        <DashboardUrlSync onTabChange={setActiveTab} onViewChange={setView} />
-      </Suspense>
-
       <Sidebar
         user={user ?? null}
+        isLoadingUser={isUserLoading}
         slackStatus={slackStatus}
         activeTab={activeTab}
         onTabChange={(tab) => {
           setActiveTab(tab);
+          setView('list');
           setSearchQuery('');
           setStatusFilter('ALL');
           setPage(1);
         }}
+        activeView={view}
+        onViewChange={setView}
         scheduledCount={scheduledCountQuery.data?.pagination?.total ?? 0}
         sentCount={sentCountQuery.data?.pagination?.total ?? 0}
         onRefreshSlack={refetchSlack}
-        onComposeClick={() => setView('compose')}
+        onComposeClick={openCompose}
       />
 
       <main className="flex-1 flex flex-col min-w-0 bg-white">
@@ -234,7 +292,6 @@ export default function DashboardPage() {
             emails={emails}
             isLoading={isLoading}
             onSelect={handleSelectEmail}
-            onRefresh={handleRefresh}
             page={page}
             totalPages={pagination.totalPages || 1}
             totalItems={pagination.total || 0}

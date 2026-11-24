@@ -3,19 +3,23 @@
 import React, { useState } from 'react';
 import { EmailDetail } from '../../types';
 import { StatusBadge } from './StatusBadge';
-import { ArrowLeft, Star, Archive, Trash2, ExternalLink, RotateCcw } from 'lucide-react';
-import { retryEmail } from '../../lib/api';
+import { ArrowLeft, ExternalLink, Paperclip, RotateCcw } from 'lucide-react';
+import { EmailActions } from './EmailActions';
+import { getEmailAttachment, retryEmail } from '../../lib/api';
+import { AttachmentPreview, type PreviewAttachment } from '../attachments/AttachmentPreview';
 import { toast } from 'sonner';
 
 export interface EmailDetailViewProps {
   email: EmailDetail;
   onBack: () => void;
   onRefresh?: () => void;
+  onDeleted?: () => void;
 }
 
-export const EmailDetailView: React.FC<EmailDetailViewProps> = ({ email, onBack, onRefresh }) => {
-  const [isStarred, setIsStarred] = useState(false);
+export const EmailDetailView: React.FC<EmailDetailViewProps> = ({ email, onBack, onRefresh, onDeleted }) => {
   const [isRetrying, setIsRetrying] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<PreviewAttachment | null>(null);
+  const [openingAttachmentId, setOpeningAttachmentId] = useState<string | null>(null);
 
   const handleRetry = async () => {
     setIsRetrying(true);
@@ -33,6 +37,19 @@ export const EmailDetailView: React.FC<EmailDetailViewProps> = ({ email, onBack,
   const senderName = email.sender?.displayName || email.sender?.email?.split('@')[0] || 'Sender';
   const senderEmail = email.sender?.email || 'sender@example.com';
   const initial = senderName.charAt(0).toUpperCase();
+  const attachments = email.campaign?.attachments ?? [];
+
+  const openAttachment = async ({ id, filename, contentType }: (typeof attachments)[number]) => {
+    setOpeningAttachmentId(id);
+    try {
+      const content = await getEmailAttachment(email.id, id);
+      setPreviewAttachment({ filename, content, contentType });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not open attachment');
+    } finally {
+      setOpeningAttachmentId(null);
+    }
+  };
 
   const formattedDate = email.sentAt
     ? new Date(email.sentAt).toLocaleDateString('en-US', {
@@ -57,27 +74,14 @@ export const EmailDetailView: React.FC<EmailDetailViewProps> = ({ email, onBack,
             className="p-1.5 -ml-1.5 rounded-full hover:bg-zinc-100 text-zinc-600 transition-colors"
             title="Back to list"
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-4 w-4" />
           </button>
-          <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight line-clamp-1">
+          <h1 className="text-sm font-medium text-zinc-900 tracking-[-0.01em] line-clamp-1">
             {email.subject}
           </h1>
         </div>
 
-        <div className="flex items-center gap-3 text-zinc-400">
-          <button
-            onClick={() => setIsStarred(!isStarred)}
-            className="p-1.5 rounded-lg hover:bg-zinc-100 transition-colors"
-          >
-            <Star className={`h-4 w-4 ${isStarred ? 'fill-amber-400 text-amber-400' : 'text-zinc-400'}`} />
-          </button>
-          <button className="p-1.5 rounded-lg hover:bg-zinc-100 transition-colors">
-            <Archive className="h-4 w-4" />
-          </button>
-          <button className="p-1.5 rounded-lg hover:bg-zinc-100 transition-colors hover:text-rose-600">
-            <Trash2 className="h-4 w-4" />
-          </button>
-        </div>
+        <EmailActions email={email} onDeleted={onDeleted ?? onBack} />
       </div>
 
       <div className="py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -87,11 +91,11 @@ export const EmailDetailView: React.FC<EmailDetailViewProps> = ({ email, onBack,
           </div>
           <div>
             <div className="flex items-baseline gap-2">
-              <span className="text-sm font-semibold text-zinc-900">{senderName}</span>
+              <span className="text-[13px] font-medium text-zinc-900">{senderName}</span>
               <span className="text-xs text-zinc-400 font-normal">&lt;{senderEmail}&gt;</span>
             </div>
             <p className="text-xs text-zinc-500 mt-0.5">
-              to <span className="font-medium text-zinc-700">{email.recipient}</span>
+              to <span className="font-medium text-zinc-800">{email.recipient}</span>
             </p>
           </div>
         </div>
@@ -107,9 +111,9 @@ export const EmailDetailView: React.FC<EmailDetailViewProps> = ({ email, onBack,
       </div>
 
       {email.previewUrl && (
-        <div className="mb-6 p-3 rounded-xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-between">
+        <div className="mb-6 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-between">
           <span className="text-xs text-emerald-900 font-medium">
-            Test dispatch captured by Ethereal SMTP.
+            Ethereal captured this test message.
           </span>
           <a
             href={email.previewUrl}
@@ -117,14 +121,14 @@ export const EmailDetailView: React.FC<EmailDetailViewProps> = ({ email, onBack,
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-emerald-100/60 text-[#00a854] border border-emerald-300 rounded-full text-xs font-semibold shadow-xs transition-colors"
           >
-            <span>View Live Email ↗</span>
+            <span>Open Ethereal preview</span>
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>
       )}
 
       {email.status === 'FAILED' && (
-        <div className="mb-6 p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between">
+        <div className="mb-6 p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between">
           <span className="text-xs text-rose-800 font-medium">
             Delivery failed: {email.errorMessage || 'SMTP connection timeout'}
           </span>
@@ -139,45 +143,50 @@ export const EmailDetailView: React.FC<EmailDetailViewProps> = ({ email, onBack,
         </div>
       )}
 
-      <div className="py-4 space-y-4 text-sm text-zinc-800 leading-relaxed font-normal whitespace-pre-wrap">
-        {email.body}
-      </div>
-
-      <div className="my-6 p-4 rounded-xl bg-[#fefce8] border-l-4 border-[#eab308] text-xs font-medium text-zinc-900 space-y-2">
-        <p className="flex items-center gap-1.5">
-          <span>⚡</span>
-          <span className="font-bold">Automated Rate Limit & Anti-Spam Spacing Active</span>
-          <span>⚡</span>
-        </p>
-        <p className="text-zinc-700">
-          This dispatch was scheduled with atomic Redis token buckets and BullMQ delayed queues.
-        </p>
-      </div>
-
-      <div className="mt-6 pt-6 border-t border-zinc-100">
-        <p className="text-xs font-semibold text-zinc-700 mb-3">Attachments (2)</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-          <div className="border border-zinc-200 rounded-xl p-3 flex items-center gap-3 bg-zinc-50/50">
-            <div className="h-10 w-10 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs shrink-0">
-              PDF
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-zinc-800 truncate">Outreach_Deck_2026.pdf</p>
-              <p className="text-[11px] text-zinc-400">1.2 MB</p>
-            </div>
-          </div>
-
-          <div className="border border-zinc-200 rounded-xl p-3 flex items-center gap-3 bg-zinc-50/50">
-            <div className="h-10 w-10 rounded-lg bg-blue-100 text-blue-800 flex items-center justify-center font-bold text-xs shrink-0">
-              PNG
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-zinc-800 truncate">Platform_Overview.png</p>
-              <p className="text-[11px] text-zinc-400">840 KB</p>
-            </div>
-          </div>
+      {email.bodyHtml ? (
+        <div
+          className="reply-content my-2 rounded-2xl border border-zinc-100 bg-[#fafafa] p-6"
+          dangerouslySetInnerHTML={{ __html: email.bodyHtml }}
+        />
+      ) : (
+        <div className="reply-content my-2 whitespace-pre-wrap rounded-2xl border border-zinc-100 bg-[#fafafa] p-6">
+          {email.body}
         </div>
+      )}
+
+      <div className="my-4 p-3.5 rounded-xl bg-[#f4f5f6] border border-zinc-200/60 text-xs text-zinc-600 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span className="font-medium text-zinc-800">Delivery Architecture</span>
+          <span className="text-zinc-400">•</span>
+          <span>Redis token bucket rate limiter & BullMQ delayed queues</span>
+        </div>
+        <span className="text-[11px] font-mono text-zinc-500">Atomic</span>
       </div>
+
+      {attachments.length > 0 && (
+        <div className="mt-6 border-t border-zinc-100 pt-6">
+          <p className="mb-3 text-[13px] font-medium text-zinc-900">Attachments ({attachments.length})</p>
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+            {attachments.map((attachment) => (
+              <li key={attachment.id} className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => openAttachment(attachment)}
+                  disabled={openingAttachmentId !== null}
+                  aria-busy={openingAttachmentId === attachment.id}
+                  className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50/50 p-3 text-left hover:border-emerald-200 hover:bg-emerald-50/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-60"
+                >
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-emerald-100 text-emerald-800">
+                    <Paperclip aria-hidden="true" className="h-4 w-4" />
+                  </span>
+                  <span className="truncate text-[13px] font-medium text-zinc-900" title={attachment.filename}>{attachment.filename}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {previewAttachment && <AttachmentPreview attachment={previewAttachment} onClose={() => setPreviewAttachment(null)} />}
     </div>
   );
 };

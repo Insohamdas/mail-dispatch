@@ -1,16 +1,8 @@
-# ==============================================================================
-# ReachInbox Email Job Scheduler — Production Caddyfile
-# Automatic HTTPS, Reverse Proxy, Compression & Security Headers
-# ==============================================================================
-
 {$DOMAIN:localhost} {
-    # Automatic TLS with Let's Encrypt / ZeroSSL
     tls {$CADDY_EMAIL:admin@example.com}
 
-    # Enable modern Gzip and Zstandard compression
     encode gzip zstd
 
-    # Strict Security Headers
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         X-Content-Type-Options "nosniff"
@@ -20,7 +12,6 @@
         -Server
     }
 
-    # 1. Backend REST API Routes (/api/*)
     handle /api/* {
         reverse_proxy localhost:5000 {
             header_up Host {upstream_hostport}
@@ -28,12 +19,10 @@
             header_up X-Forwarded-For {remote_host}
             header_up X-Forwarded-Proto {scheme}
 
-            # Response buffer tuning
             flush_interval -1
         }
     }
 
-    # 2. Live Bull Board Queue Telemetry UI (/admin/queues*)
     handle /admin/queues* {
         reverse_proxy localhost:5000 {
             header_up Host {upstream_hostport}
@@ -43,12 +32,10 @@
         }
     }
 
-    # 3. Backend Health Check Endpoint (/health)
     handle /health {
         reverse_proxy localhost:5000
     }
 
-    # 4. Next.js 15 Frontend Web Application (All other paths)
     handle {
         reverse_proxy localhost:3000 {
             header_up Host {upstream_hostport}
@@ -56,12 +43,10 @@
             header_up X-Forwarded-For {remote_host}
             header_up X-Forwarded-Proto {scheme}
 
-            # Support for Server-Sent Events (SSE) & Next.js streaming
             flush_interval -1
         }
     }
 
-    # Production Structured Access Logs
     log {
         output file /var/log/caddy/reachinbox_access.log {
             roll_size 50mb

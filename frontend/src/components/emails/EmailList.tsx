@@ -11,7 +11,6 @@ export interface EmailListProps {
   emails: EmailItem[];
   isLoading: boolean;
   onSelect: (email: EmailItem) => void;
-  onRefresh?: () => void;
   page: number;
   totalPages: number;
   totalItems: number;
@@ -20,11 +19,23 @@ export interface EmailListProps {
   emptyDescription?: string;
 }
 
+const SKELETON_ITEMS = [
+  { subjectWidth: 'w-44 sm:w-56', snippetWidth: 'max-w-[70%]' },
+  { subjectWidth: 'w-36 sm:w-48', snippetWidth: 'max-w-[85%]' },
+  { subjectWidth: 'w-48 sm:w-60', snippetWidth: 'max-w-[60%]' },
+  { subjectWidth: 'w-40 sm:w-52', snippetWidth: 'max-w-[80%]' },
+  { subjectWidth: 'w-32 sm:w-44', snippetWidth: 'max-w-[75%]' },
+  { subjectWidth: 'w-44 sm:w-56', snippetWidth: 'max-w-[90%]' },
+  { subjectWidth: 'w-36 sm:w-48', snippetWidth: 'max-w-[65%]' },
+  { subjectWidth: 'w-40 sm:w-52', snippetWidth: 'max-w-[80%]' },
+  { subjectWidth: 'w-44 sm:w-56', snippetWidth: 'max-w-[70%]' },
+  { subjectWidth: 'w-36 sm:w-48', snippetWidth: 'max-w-[85%]' },
+];
+
 export const EmailList: React.FC<EmailListProps> = ({
   emails,
   isLoading,
   onSelect,
-  onRefresh,
   page,
   totalPages,
   totalItems,
@@ -35,14 +46,29 @@ export const EmailList: React.FC<EmailListProps> = ({
   if (isLoading) {
     return (
       <div className="divide-y divide-zinc-100">
-        {[1, 2, 3, 4, 5, 6].map((i) => (
-          <div key={i} className="py-3.5 px-4 flex items-center justify-between">
-            <div className="flex items-center gap-3 flex-1">
-              <Skeleton className="h-4 w-32 rounded" />
-              <Skeleton className="h-5 w-28 rounded-full" />
-              <Skeleton className="h-4 w-64 rounded" />
+        {SKELETON_ITEMS.map((item, i) => (
+          <div
+            key={i}
+            className="flex items-center justify-between py-3 px-4 sm:px-6 hover:bg-[#fcfdfd] transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0 flex-1 mr-4">
+              <Skeleton className="h-4 w-32 sm:w-40 shrink-0 rounded" />
+
+              <Skeleton className="h-5 w-20 sm:w-24 shrink-0 rounded-full" />
+
+              <div className="flex items-center gap-2 min-w-0 flex-1 ml-2">
+                <Skeleton className={`h-4 ${item.subjectWidth} shrink-0 rounded`} />
+                <div className={`hidden md:block flex-1 min-w-0 ${item.snippetWidth}`}>
+                  <Skeleton className="h-4 w-full rounded" />
+                </div>
+              </div>
             </div>
-            <Skeleton className="h-4 w-4 rounded" />
+
+            <div className="flex items-center gap-1 shrink-0">
+              <Skeleton className="h-4 w-4 mx-1.5 rounded" />
+              <Skeleton className="h-4 w-4 mx-1.5 rounded" />
+              <Skeleton className="h-4 w-4 mx-1.5 rounded" />
+            </div>
           </div>
         ))}
       </div>
@@ -65,13 +91,12 @@ export const EmailList: React.FC<EmailListProps> = ({
             key={email.id}
             email={email}
             onSelect={onSelect}
-            onRefresh={onRefresh}
           />
         ))}
       </div>
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-between px-4 py-3 border-t border-zinc-100 text-xs text-zinc-500 bg-white sticky bottom-0">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-t border-zinc-100 text-xs text-zinc-500 bg-white sticky bottom-0">
           <span>
             Showing <span className="font-semibold text-zinc-800">{(page - 1) * 20 + 1}</span> to{' '}
             <span className="font-semibold text-zinc-800">

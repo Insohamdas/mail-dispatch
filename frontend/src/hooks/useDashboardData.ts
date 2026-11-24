@@ -25,8 +25,9 @@ export function useUser() {
         return null;
       }
     },
-    staleTime: 60000,
-    retry: false,
+    staleTime: 5000,
+    retry: 1,
+    refetchOnMount: true,
   });
 }
 

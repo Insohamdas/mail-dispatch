@@ -27,13 +27,13 @@ export default function EmailDetailPage() {
   if (!email) {
     return (
       <div className="min-h-screen bg-white p-8 max-w-5xl mx-auto flex flex-col items-center justify-center">
-        <h2 className="text-base font-semibold text-zinc-900">Email not found</h2>
-        <p className="text-xs text-zinc-500 mt-1">
+        <h2 className="text-sm font-medium text-zinc-900 tracking-[-0.01em]">Email not found</h2>
+        <p className="text-[13px] text-zinc-500 mt-1.5">
           The requested email could not be retrieved.
         </p>
         <button
           onClick={() => router.push('/dashboard')}
-          className="mt-4 text-xs font-semibold text-emerald-600 hover:text-emerald-700"
+          className="mt-4 border-[1.5px] border-[#00a854] text-[#00a854] hover:bg-[#00a854]/5 rounded-full px-5 py-1.5 text-xs font-semibold transition-all"
         >
           Return to Dashboard
         </button>

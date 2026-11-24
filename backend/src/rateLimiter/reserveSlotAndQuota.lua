@@ -1,11 +1,3 @@
--- KEYS[1] = rl:{senderId}:{YYYY-MM-DD-HH}
--- KEYS[2] = next_send:{senderId}
--- ARGV[1] = nowMs (number)
--- ARGV[2] = hourlyLimit (number)
--- ARGV[3] = minDelayMs (number)
--- ARGV[4] = nextHourStartMs (number)
--- ARGV[5] = quotaTtlSec (number)
-
 local nowMs           = tonumber(ARGV[1])
 local hourlyLimit     = tonumber(ARGV[2])
 local minDelayMs      = tonumber(ARGV[3])

@@ -25,6 +25,7 @@ export interface EmailItem {
   body: string;
   bodySnippet?: string;
   status: EmailStatus;
+  starred?: boolean;
   scheduledAt: string;
   sentAt?: string | null;
   previewUrl?: string | null;
@@ -37,7 +38,12 @@ export interface EmailItem {
 
 export type Email = EmailItem;
 
+export type EmailUpdate =
+  | { starred: boolean }
+  | { recipient: string; subject: string; scheduledAt?: string; body?: { text: string; html: string } };
+
 export interface EmailDetail extends EmailItem {
+  bodyHtml?: string | null;
   campaignId: string;
   senderId: string;
   campaign?: {
@@ -47,6 +53,7 @@ export interface EmailDetail extends EmailItem {
     delayBetweenMs: number;
     hourlyLimit: number;
     createdAt?: string;
+    attachments?: { id: string; filename: string; contentType?: string | null }[];
   };
 }
 
@@ -104,11 +111,13 @@ export interface ParsedRecipient {
 export interface SchedulePayload {
   subject: string;
   bodyTemplate: string;
+  bodyHtmlTemplate?: string;
   recipients: ParsedRecipient[];
   startTime: string;
   delayBetweenMs: number;
   hourlyLimit: number;
   senderId?: string;
+  attachments?: { filename: string; content: string; contentType?: string }[];
 }
 
 export interface ScheduleResponse {

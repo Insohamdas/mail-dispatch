@@ -4,6 +4,7 @@ import { prisma } from '../config/prisma';
 import { enqueueEmailJobs } from '../queue/emailQueue';
 import { bulkIndexEmails } from '../search/searchService';
 import { getHourWindow, getNextHourStartMs } from '../rateLimiter';
+import { escapeEmailHtml, sanitizeEmailBody } from '../mail/formatEmailBody';
 
 export interface RecipientInput {
   email: string;
@@ -14,11 +15,13 @@ export interface ScheduleCampaignParams {
   userId: string;
   subject: string;
   bodyTemplate: string;
+  bodyHtmlTemplate?: string;
   recipients: RecipientInput[];
   startTime: Date;
   delayBetweenMs: number;
   hourlyLimit: number;
   senderId?: string;
+  attachments?: { filename: string; content: Buffer; contentType?: string }[];
 }
 
 export interface ScheduleCampaignResult {
@@ -38,9 +41,13 @@ interface SenderScheduleState {
   countInBucket: number;
 }
 
-function interpolate(template: string, vars: Record<string, string> = {}): string {
+function interpolate(
+  template: string,
+  vars: Record<string, string> = {},
+  render: (value: string) => string = String
+): string {
   return template.replace(/\{\{\s*([a-zA-Z0-9_-]+)\s*\}\}/g, (_, key) => {
-    return vars[key] !== undefined ? String(vars[key]) : '';
+    return Object.hasOwn(vars, key) ? render(vars[key]) : '';
   });
 }
 
@@ -51,11 +58,13 @@ export async function scheduleCampaign(
     userId,
     subject,
     bodyTemplate,
+    bodyHtmlTemplate,
     recipients,
     startTime,
     delayBetweenMs,
     hourlyLimit,
     senderId,
+    attachments,
   } = params;
 
   const seenEmails = new Set<string>();
@@ -116,11 +125,13 @@ export async function scheduleCampaign(
     recipient: string;
     subject: string;
     body: string;
+    bodyHtml: string | null;
     status: 'SCHEDULED';
     scheduledAt: Date;
   }> = [];
 
   const tempCampaignId = 'cmp_' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+  const formattedTemplate = bodyHtmlTemplate ? sanitizeEmailBody(bodyHtmlTemplate) : '';
 
   for (let i = 0; i < uniqueRecipients.length; i++) {
     const item = uniqueRecipients[i];
@@ -158,6 +169,7 @@ export async function scheduleCampaign(
       recipient: item.email,
       subject: interpolatedSubject,
       body: interpolatedBody,
+      bodyHtml: formattedTemplate ? interpolate(formattedTemplate, item.variables, escapeEmailHtml) : null,
       status: 'SCHEDULED',
       scheduledAt,
     });
@@ -177,6 +189,7 @@ export async function scheduleCampaign(
         delayBetweenMs,
         hourlyLimit,
         totalLeads: uniqueRecipients.length,
+        attachments: attachments?.length ? { createMany: { data: attachments } } : undefined,
       },
     });
     finalCampaignId = campaign.id;

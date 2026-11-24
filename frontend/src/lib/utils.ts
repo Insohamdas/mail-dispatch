@@ -26,3 +26,7 @@ export function formatScheduleTime(dateInput: string | Date): string {
     hour12: true,
   });
 }
+
+export function formatLocalDateTimeInput(date: Date): string {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}

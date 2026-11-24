@@ -39,13 +39,13 @@ export default function LoginPage() {
           <img
             src="/dispatch.svg"
             alt="Dispatch"
-            className="w-48 sm:w-52 h-auto object-contain"
+            className="w-40 sm:w-44 h-auto object-contain mx-auto"
           />
         </div>
 
         <a
           href={`${API_URL}/api/auth/google`}
-          className="w-full bg-[#e8f5e9] hover:bg-[#dcedc8] text-zinc-800 text-sm font-medium py-3 px-4 rounded-xl flex items-center justify-center gap-2.5 transition-colors shadow-sm border border-emerald-100"
+          className="w-full bg-[#e8f5e9] hover:bg-[#dcedc8] text-zinc-900 text-[13px] font-medium py-3 px-4 rounded-xl flex items-center justify-center gap-2.5 transition-colors shadow-sm border border-emerald-100 tracking-[-0.01em]"
         >
           <img
             src="/Google.png"
@@ -63,7 +63,7 @@ export default function LoginPage() {
 
         <div className="relative my-7 flex items-center justify-center">
           <div className="w-full border-t border-zinc-200" />
-          <span className="absolute bg-white px-3 text-xs text-zinc-400">or sign up through email</span>
+          <span className="absolute bg-white px-3 text-xs text-zinc-400 tracking-[-0.01em]">or sign up through email</span>
         </div>
 
         <form onSubmit={handleEmailLogin} className="space-y-4">
@@ -73,7 +73,7 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Email ID"
-              className="w-full bg-[#f4f7f5] border border-zinc-200/60 rounded-xl px-4 py-3 text-sm text-zinc-800 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors"
+              className="w-full bg-[#f4f7f5] border border-zinc-200/60 rounded-xl px-4 py-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors tracking-[-0.01em]"
             />
           </div>
 
@@ -83,13 +83,13 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password"
-              className="w-full bg-[#f4f7f5] border border-zinc-200/60 rounded-xl px-4 py-3 text-sm text-zinc-800 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors"
+              className="w-full bg-[#f4f7f5] border border-zinc-200/60 rounded-xl px-4 py-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors tracking-[-0.01em]"
             />
           </div>
 
           <button
             type="submit"
-            className="w-full mt-2 bg-[#00a854] hover:bg-[#009249] text-white text-sm font-semibold py-3 px-4 rounded-xl transition-colors shadow-sm cursor-pointer"
+            className="w-full mt-2 bg-[#00a854] hover:bg-[#009249] text-white text-[13px] font-medium py-3 px-4 rounded-xl transition-colors shadow-sm cursor-pointer tracking-[-0.01em]"
           >
             Login
           </button>

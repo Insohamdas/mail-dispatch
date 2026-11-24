@@ -111,7 +111,6 @@ authRoutes.post('/logout', (_req: Request, res: Response) => {
   return res.json({ ok: true });
 });
 
-// Dev login route for testing environments
 authRoutes.post('/dev-login', async (req: Request, res: Response) => {
   const { email, name } = req.body;
   const userEmail = email || 'dev@reachinbox.local';

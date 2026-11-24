@@ -7,13 +7,20 @@ export interface ReconcilerReport {
 }
 
 export async function reconcileOnBoot(): Promise<ReconcilerReport> {
-  const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
+  const staleMs = Number(process.env.RECONCILE_STALE_MS || 2 * 60 * 1000);
   const interruptedResult = await prisma.email.updateMany({
     where: {
       status: 'SENDING',
-      processingStartedAt: {
-        lt: twoMinutesAgo,
-      },
+      OR: [
+        {
+          processingStartedAt: {
+            lt: new Date(Date.now() - staleMs),
+          },
+        },
+        {
+          processingStartedAt: null,
+        },
+      ],
     },
     data: {
       status: 'FAILED',

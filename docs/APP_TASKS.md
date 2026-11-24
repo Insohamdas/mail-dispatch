@@ -117,6 +117,17 @@ reachinbox-scheduler/
 - [x] `frontend/src/app/dashboard/page.tsx` (Full dashboard coordinator managing list, compose, and detail views, debounced ES search, and toasts)
 - [x] Zero TypeScript errors (`npx tsc --noEmit` exit code 0) & successful production build (`npm run build` exit code 0)
 
+### Phase 6: Isolated AI Compose Layer, 1,000-Email Chaos Test & Production Documentation — [COMPLETED]
+- [x] `backend/src/ai/aiService.ts` (Lazy OpenAI client, fail-open `generateAutocomplete` with 4s timeout, `generateVoiceEmail` informal prompt with 12s timeout)
+- [x] `backend/src/ai/aiRoutes.ts` (Zod-validated `POST /api/ai/autocomplete` and `POST /api/ai/voice-compose`, mounted behind `requireAuth`)
+- [x] `frontend/src/lib/api.ts` (`fetchAutocomplete` with `AbortSignal` support, `voiceCompose` client method)
+- [x] `frontend/src/components/compose/SmartTextarea.tsx` (Dual-layer mirrored backdrop, scroll synchronization, 450ms debounce, cursor-at-end check, Tab / Esc keybindings, floating pill)
+- [x] `frontend/src/components/compose/VoiceComposeButton.tsx` (Web Speech API continuous & interim recording, pulsing indicator, toast error handling)
+- [x] `frontend/src/components/compose/ComposeView.tsx` (Integrated `VoiceComposeButton` in toolbar and replaced plain textarea with `SmartTextarea`)
+- [x] `backend/scripts/chaosTest.ts` (Supports `--count`, `--hourlyLimit`, `--delayMs`, `--cleanup` flags; bulk schedules leads; spawns worker; triggers `SIGKILL`; runs recovery worker; asserts Zero Duplicates, Zero Lost Jobs, Rate Limits Respected)
+- [x] `README.md` (Rewritten to comprehensive production standard: ASCII architecture diagram, setup instructions, zero-cron scheduling deep-dive, Redis AOF persistence, 3-layer idempotency, rate limiting, and trade-offs)
+- [x] Zero TypeScript errors (`npx tsc --noEmit` exit code 0) & successful production build (`npm run build` exit code 0)
+
 ---
 
 ## 🛠️ Backend Subsystem Specifications

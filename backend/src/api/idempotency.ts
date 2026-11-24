@@ -1,10 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { redisClient } from '../config/redis';
 
-/**
- * Idempotency middleware for mutation endpoints.
- * Caches responses in Redis for 24 hours under key idem:{userId}:{key}.
- */
 export async function idempotencyMiddleware(
   req: Request,
   res: Response,

@@ -40,7 +40,6 @@ export function clearAuthCookie(res: Response): void {
   });
 }
 
-// Aliases for compatibility
 export const signJwt = (payload: { id: string; email: string; name?: string }) =>
   signAuthToken({ userId: payload.id, email: payload.email });
 

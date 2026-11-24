@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { UploadCloud, X } from 'lucide-react';
+import { FileSpreadsheet, Upload, X } from 'lucide-react';
 import { parseRecipientsFile } from '../../lib/csvParser';
 import { ParsedRecipient } from '../../types';
 import { toast } from 'sonner';
@@ -80,13 +80,14 @@ export const RecipientChips: React.FC<RecipientChipsProps> = ({
       {visibleRecipients.map((r, i) => (
         <span
           key={i}
-          className="border border-[#00a854] text-[#00a854] bg-[#00a854]/5 rounded-full px-3 py-1 text-xs font-medium inline-flex items-center gap-1.5 shadow-2xs"
+          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800"
         >
           <span>{r.email}</span>
           <button
             type="button"
             onClick={() => removeRecipient(i)}
-            className="hover:text-rose-600 transition-colors p-0.5"
+            aria-label={`Remove ${r.email}`}
+            className="rounded-full p-0.5 transition-colors hover:bg-emerald-100 hover:text-emerald-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
           >
             <X className="h-3 w-3" />
           </button>
@@ -97,7 +98,7 @@ export const RecipientChips: React.FC<RecipientChipsProps> = ({
         <button
           type="button"
           onClick={() => setShowAllChips(true)}
-          className="border border-[#00a854] text-[#00a854] bg-[#00a854]/5 rounded-full px-2.5 py-1 text-xs font-semibold hover:bg-[#00a854]/10 transition-colors"
+          className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"
         >
           +{overflowCount}
         </button>
@@ -107,7 +108,7 @@ export const RecipientChips: React.FC<RecipientChipsProps> = ({
         <button
           type="button"
           onClick={() => setShowAllChips(false)}
-          className="text-[11px] text-zinc-400 hover:text-zinc-600 underline px-1"
+          className="px-1 text-[11px] text-zinc-500 underline hover:text-zinc-800"
         >
           collapse
         </button>
@@ -119,17 +120,20 @@ export const RecipientChips: React.FC<RecipientChipsProps> = ({
         onChange={(e) => setManualInput(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder={recipients.length === 0 ? 'recipient@example.com' : 'add more...'}
-        className="text-xs text-zinc-800 placeholder:text-zinc-400 focus:outline-none min-w-[140px] flex-1 bg-transparent py-1"
+        className="min-w-[140px] flex-1 bg-transparent py-1 text-[13px] text-zinc-800 placeholder:text-zinc-500 focus:outline-none"
       />
 
       <div className="ml-auto flex items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="text-[#00a854] hover:text-[#009247] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer px-2 py-1 rounded-lg hover:bg-emerald-50 transition-colors"
+          className="group inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-200 px-2.5 py-[3px] text-xs font-semibold text-emerald-800 transition-colors hover:border-emerald-400 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
         >
-          <UploadCloud className="h-3.5 w-3.5" />
+          <FileSpreadsheet aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
           <span>Upload List</span>
+          <span className="ml-0.5 border-l border-emerald-200 pl-1.5 transition-colors group-hover:border-emerald-300">
+            <Upload aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </span>
         </button>
         <input
           ref={fileInputRef}
