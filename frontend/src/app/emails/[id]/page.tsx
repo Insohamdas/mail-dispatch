@@ -3,7 +3,7 @@
 import React from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { EmailDetailView } from '../../../components/emails/EmailDetailView';
-import { useEmailDetail } from '../../../hooks/useDashboardData';
+import { useEmailDetail, useUser } from '../../../hooks/useDashboardData';
 import { Skeleton } from '../../../components/ui/skeleton';
 
 export default function EmailDetailPage() {
@@ -12,6 +12,7 @@ export default function EmailDetailPage() {
   const emailId = params.id as string;
 
   const { data, isLoading, refetch } = useEmailDetail(emailId);
+  const { data: viewer } = useUser();
   const email = data?.email;
 
   if (isLoading) {
@@ -45,6 +46,7 @@ export default function EmailDetailPage() {
     <div className="min-h-screen bg-white">
       <EmailDetailView
         email={email}
+        viewer={viewer}
         onBack={() => router.push('/dashboard')}
         onRefresh={() => refetch()}
       />

@@ -1,4 +1,4 @@
-import { Worker, DelayedError, Job } from 'bullmq';
+import { Worker, DelayedError, UnrecoverableError, Job } from 'bullmq';
 import { redisConnection } from '../config/redis';
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
@@ -65,6 +65,7 @@ export const emailWorker = new Worker<EmailJobData>(
     const effectiveLimit = Math.min(email.sender.hourlyLimit, email.campaign.hourlyLimit);
     const effectiveDelay = Math.max(email.sender.minDelayMs, email.campaign.delayBetweenMs);
 
+    let smtpAccepted = false;
     try {
       if (email.scheduledAt.getTime() > Date.now()) {
         return await defer(email.scheduledAt.getTime(), email.scheduledAt);
@@ -148,6 +149,7 @@ export const emailWorker = new Worker<EmailJobData>(
         attachments,
       });
 
+      smtpAccepted = true;
       await prisma.email.update({
         where: { id: emailId },
         data: {
@@ -169,6 +171,15 @@ export const emailWorker = new Worker<EmailJobData>(
     } catch (err: any) {
       if (err instanceof DelayedError || err?.name === 'DelayedError') {
         throw err;
+      }
+
+      if (smtpAccepted) {
+        const message = 'SMTP accepted the message but delivery could not be recorded. Check the provider before retrying.';
+        await prisma.email.updateMany({
+          where: { id: emailId, status: 'SENDING' },
+          data: { status: 'FAILED', errorMessage: message },
+        }).catch(() => {});
+        throw new UnrecoverableError(message);
       }
 
       const maxAttempts = job.opts.attempts ?? 3;
@@ -204,6 +215,7 @@ export const emailWorker = new Worker<EmailJobData>(
   },
   {
     connection: redisConnection,
+    autorun: false,
     concurrency: env.WORKER_CONCURRENCY,
     maxStartedAttempts: 500,
   }

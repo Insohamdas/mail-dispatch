@@ -48,7 +48,7 @@
     }
 
     log {
-        output file /var/log/caddy/reachinbox_access.log {
+        output file /var/log/caddy/mail_dispatch_access.log {
             roll_size 50mb
             roll_keep 10
             roll_keep_for 720h

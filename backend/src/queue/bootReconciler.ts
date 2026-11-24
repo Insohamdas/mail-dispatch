@@ -24,39 +24,42 @@ export async function reconcileOnBoot(): Promise<ReconcilerReport> {
     },
     data: {
       status: 'FAILED',
-      errorMessage: 'Interrupted by worker restart',
+      errorMessage: 'Delivery outcome unknown after worker restart. Check the provider before retrying.',
     },
   });
 
   const interruptedMarkedFailed = interruptedResult.count;
 
-  const pendingEmails = await prisma.email.findMany({
-    where: {
-      status: { in: ['SCHEDULED', 'RATE_LIMITED'] },
-    },
-    select: {
-      id: true,
-      scheduledAt: true,
-    },
-  });
+  let recoveredScheduled = 0;
+  let cursor: string | undefined;
 
-  const missingFromQueue: Array<{ id: string; scheduledAt: Date }> = [];
+  while (true) {
+    const pendingEmails = await prisma.email.findMany({
+      where: { status: { in: ['SCHEDULED', 'RATE_LIMITED'] }, ...(cursor ? { id: { gt: cursor } } : {}) },
+      select: { id: true, scheduledAt: true },
+      orderBy: { id: 'asc' },
+      take: 500,
+    });
 
-  for (const email of pendingEmails) {
-    const job = await emailQueue.getJob(`email:${email.id}`);
-    if (!job) {
-      missingFromQueue.push(email);
-    }
+    if (pendingEmails.length === 0) break;
+    const jobs = await Promise.all(pendingEmails.map(({ id }) => emailQueue.getJob(`email:${id}`)));
+    const missing = pendingEmails.filter((_, index) => !jobs[index]);
+    await Promise.all(jobs.map(async (job) => {
+      if (!job) return;
+      const state = await job.getState();
+      if (state === 'failed' || state === 'completed') {
+        await job.retry(state, { resetAttemptsMade: true, resetAttemptsStarted: true }).catch(async (error) => {
+          if (await job.getState() === state) throw error;
+        });
+        recoveredScheduled++;
+      }
+    }));
+    await enqueueEmailJobs(missing);
+    recoveredScheduled += missing.length;
+    cursor = pendingEmails.at(-1)?.id;
   }
 
-  if (missingFromQueue.length > 0) {
-    await enqueueEmailJobs(missingFromQueue);
-  }
-
-  return {
-    interruptedMarkedFailed,
-    recoveredScheduled: missingFromQueue.length,
-  };
+  return { interruptedMarkedFailed, recoveredScheduled };
 }
 
 export const bootReconciler = reconcileOnBoot;

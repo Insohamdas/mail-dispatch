@@ -1,53 +1,43 @@
+import { randomUUID } from 'node:crypto';
 import { Request, Response, NextFunction } from 'express';
 import { redisClient } from '../config/redis';
 
-export async function idempotencyMiddleware(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<any> {
-  const idempotencyKey = req.headers['idempotency-key'] as string | undefined;
+const finishRequest = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if ARGV[2] == '' then return redis.call('DEL', KEYS[1]) end
+return redis.call('SET', KEYS[1], ARGV[2], 'EX', 86400)
+`;
 
-  if (!idempotencyKey || idempotencyKey.trim().length === 0) {
-    return next();
-  }
+export async function idempotencyMiddleware(req: Request, res: Response, next: NextFunction) {
+  const key = req.get('Idempotency-Key')?.trim();
+  if (!key) return next();
+  if (key.length > 128) return res.status(400).json({ error: 'Idempotency-Key is too long' });
 
-  const userId = (req as any).user?.id || 'anonymous';
-  const redisKey = `idem:${userId}:${idempotencyKey.trim()}`;
+  const redisKey = `idem:${(req.user as { id: string }).id}:${key}`;
+  const lease = `PROCESSING:${randomUUID()}`;
 
   try {
-    const cached = await redisClient.get(redisKey);
-
-    if (cached === 'PROCESSING') {
-      return res.status(409).json({
-        error: 'Conflict: A request with this Idempotency-Key is currently being processed.',
-      });
-    }
-
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached);
-        const statusCode = parsed.statusCode || 200;
-        return res.status(statusCode).json(parsed.body !== undefined ? parsed.body : parsed);
-      } catch {}
-    }
-
-    await redisClient.set(redisKey, 'PROCESSING', 'EX', 120);
-
-    const originalJson = res.json.bind(res);
-    res.json = (body: any) => {
-      const statusCode = res.statusCode || 200;
-      if (statusCode >= 200 && statusCode < 400) {
-        const payload = JSON.stringify({ statusCode, body });
-        redisClient.set(redisKey, payload, 'EX', 86400).catch(() => {});
-      } else {
-        redisClient.del(redisKey).catch(() => {});
+    const acquired = await redisClient.set(redisKey, lease, 'EX', 120, 'NX');
+    if (!acquired) {
+      const cached = await redisClient.get(redisKey);
+      if (!cached || cached.startsWith('PROCESSING')) {
+        return res.status(409).json({ error: 'A request with this Idempotency-Key is being processed' });
       }
-      return originalJson(body);
-    };
+      const { statusCode, body } = JSON.parse(cached);
+      return res.status(statusCode).json(body);
+    }
 
-    next();
+    const sendJson = res.json.bind(res);
+    res.json = (body) => {
+      const statusCode = res.statusCode;
+      const result = statusCode >= 200 && statusCode < 300 ? JSON.stringify({ statusCode, body }) : '';
+      void redisClient.eval(finishRequest, 1, redisKey, lease, result)
+        .catch(() => console.error('Unable to finalize scheduling idempotency key'))
+        .finally(() => sendJson(body));
+      return res;
+    };
+    return next();
   } catch {
-    next();
+    return res.status(503).json({ error: 'Scheduling idempotency is temporarily unavailable' });
   }
 }

@@ -203,6 +203,7 @@ function DashboardContent() {
         <div className="min-h-screen bg-white">
           <EmailDetailView
             email={emailDetailQuery.data.email}
+            viewer={user}
             onBack={() => {
               setView('list');
               setSelectedEmailId(null);

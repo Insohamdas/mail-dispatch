@@ -7,6 +7,7 @@ import { prisma } from './config/prisma';
 import { redisClient } from './config/redis';
 import { elasticsearchClient } from './config/elasticsearch';
 import { apiRouter } from './api/routes';
+import { requireAuth, requireQueueOperator } from './auth/authMiddleware';
 import { errorHandler } from './api/errorHandler';
 import { bullBoardRouter } from './queue/bullBoard';
 import { ensureEmailsIndex } from './search/searchService';
@@ -55,7 +56,7 @@ app.get('/health', async (_req, res) => {
   });
 });
 
-app.use('/admin/queues', bullBoardRouter);
+app.use('/admin/queues', requireAuth, requireQueueOperator, bullBoardRouter);
 app.use('/api', apiRouter);
 app.use(errorHandler);
 

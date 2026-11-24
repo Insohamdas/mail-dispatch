@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import { verifyAuthToken, AUTH_COOKIE_NAME } from './jwt';
+import { verifyAuthToken, AUTH_COOKIE_NAME, LEGACY_AUTH_COOKIE_NAME } from './jwt';
+import { env } from '../config/env';
 import { prisma } from '../config/prisma';
 
 export async function requireAuth(
@@ -9,6 +10,7 @@ export async function requireAuth(
 ): Promise<any> {
   const token =
     req.cookies?.[AUTH_COOKIE_NAME] ||
+    req.cookies?.[LEGACY_AUTH_COOKIE_NAME] ||
     req.headers.authorization?.replace(/^Bearer\s+/, '');
 
   if (!token) {
@@ -40,3 +42,15 @@ export async function requireAuth(
 }
 
 export const authMiddleware = requireAuth;
+
+const queueOperators = new Set(
+  env.QUEUE_OPERATOR_EMAILS.split(',').map((email) => email.trim().toLowerCase()).filter(Boolean)
+);
+
+export function requireQueueOperator(req: Request, res: Response, next: NextFunction) {
+  const user = req.user as { email?: string } | undefined;
+  if (!user?.email || !queueOperators.has(user.email.toLowerCase())) {
+    return res.status(403).json({ error: 'Queue operator access is required' });
+  }
+  return next();
+}

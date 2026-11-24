@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { Download, File, X } from 'lucide-react';
+import { Download, File, LoaderCircle, X } from 'lucide-react';
 
 export interface PreviewAttachment {
   filename: string;
-  content: Blob;
+  content?: Blob;
   contentType?: string | null;
 }
 
@@ -25,24 +25,33 @@ const previewTypes: Record<string, string> = {
 };
 const supportedTypes = new Set(Object.values(previewTypes));
 
-function getPreviewType(filename: string, contentType?: string | null): string | undefined {
+export function getAttachmentPreviewType(filename: string, contentType?: string | null): string | undefined {
   const extension = filename.includes('.') ? filename.split('.').pop()?.toLowerCase() : undefined;
   if (extension && Object.hasOwn(previewTypes, extension)) return previewTypes[extension];
   if (contentType && supportedTypes.has(contentType)) return contentType;
   return undefined;
 }
 
-export function AttachmentPreview({ attachment, onClose }: {
+export function AttachmentPreview({ attachment, loadFailed, onRetry, onClose }: {
   attachment: PreviewAttachment;
+  loadFailed?: boolean;
+  onRetry?: () => void;
   onClose: () => void;
 }) {
   const { filename, content, contentType } = attachment;
-  const previewType = getPreviewType(filename, contentType);
+  const previewType = getAttachmentPreviewType(filename, contentType);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [url, setUrl] = useState('');
+  const [imageSource, setImageSource] = useState('');
   const [text, setText] = useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
+  const imagePreview = previewType?.startsWith('image/');
+  const isPreparingPreview = !content || (!previewFailed && (
+    (imagePreview && !imageSource) ||
+    (previewType === 'text/plain' && text === null) ||
+    (previewType === 'application/pdf' && !url)
+  ));
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -58,11 +67,21 @@ export function AttachmentPreview({ attachment, onClose }: {
   }, []);
 
   useEffect(() => {
-    const objectUrl = URL.createObjectURL(content.slice(0, content.size, previewType ?? 'application/octet-stream'));
+    if (!content) return;
+    const file = content.slice(0, content.size, previewType ?? 'application/octet-stream');
+    const objectUrl = URL.createObjectURL(file);
     let active = true;
+    let reader: FileReader | undefined;
     setUrl(objectUrl);
 
-    if (previewType === 'text/plain') {
+    if (imagePreview) {
+      reader = new FileReader();
+      reader.onload = () => {
+        if (active && typeof reader?.result === 'string') setImageSource(reader.result);
+      };
+      reader.onerror = () => { if (active) setPreviewFailed(true); };
+      reader.readAsDataURL(file);
+    } else if (previewType === 'text/plain') {
       content.text().then(
         (value) => { if (active) setText(value); },
         () => { if (active) setPreviewFailed(true); }
@@ -71,9 +90,10 @@ export function AttachmentPreview({ attachment, onClose }: {
 
     return () => {
       active = false;
+      if (reader?.readyState === FileReader.LOADING) reader.abort();
       URL.revokeObjectURL(objectUrl);
     };
-  }, [content, previewType]);
+  }, [content, imagePreview, previewType]);
 
   return (
     <dialog
@@ -100,16 +120,31 @@ export function AttachmentPreview({ attachment, onClose }: {
         </button>
       </div>
       <div className="max-h-[70vh] overflow-auto bg-zinc-50">
+        {isPreparingPreview && (
+          <div role="status" className="flex min-h-40 flex-col items-center justify-center gap-3 px-4 text-center text-sm text-zinc-600">
+            {loadFailed ? (
+              <>
+                <p>Could not load this attachment.</p>
+                <button type="button" onClick={onRetry} className="rounded-full border border-zinc-300 bg-white px-3 py-1.5 font-medium text-zinc-800 hover:bg-zinc-100">Try again</button>
+              </>
+            ) : (
+              <>
+                <LoaderCircle aria-hidden="true" className="h-5 w-5 animate-spin text-emerald-700" />
+                <p>Loading attachment…</p>
+              </>
+            )}
+          </div>
+        )}
         {previewType === 'application/pdf' && url && (
           <iframe src={url} title={filename} className="block h-[65vh] w-full bg-white" />
         )}
-        {previewType?.startsWith('image/') && url && !previewFailed && (
-          <img src={url} alt={filename} onError={() => setPreviewFailed(true)} className="mx-auto block max-h-[65vh] max-w-full object-contain p-3" />
+        {imageSource && !previewFailed && (
+          <img src={imageSource} alt={filename} onError={() => setPreviewFailed(true)} className="mx-auto block max-h-[65vh] max-w-full object-contain p-3" />
         )}
         {previewType === 'text/plain' && text !== null && (
           <pre className="whitespace-pre-wrap break-words p-5 font-mono text-sm text-zinc-800">{text}</pre>
         )}
-        {(!previewType || previewFailed) && (
+        {content && (!previewType || previewFailed) && (
           <div className="flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-zinc-600">
             <File aria-hidden="true" className="h-7 w-7 text-zinc-400" />
             <p>Download this file to open it in another app.</p>

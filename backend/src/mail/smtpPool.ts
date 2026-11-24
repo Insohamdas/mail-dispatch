@@ -31,6 +31,8 @@ export function getOrCreateTransporter(sender: Sender): Transporter {
       pass: sender.smtpPass,
     },
     pool: true,
+    disableFileAccess: true,
+    disableUrlAccess: true,
     maxConnections: 5,
     maxMessages: 100,
   });
@@ -48,6 +50,7 @@ export async function sendEmailViaSender(
   const info = await transporter.sendMail({
     from: `"${sender.displayName}" <${sender.email}>`,
     to: payload.to,
+    envelope: { from: sender.email, to: [payload.to] },
     subject: payload.subject,
     text: payload.text,
     attachments: payload.attachments?.map(({ filename, content, contentType }) => ({

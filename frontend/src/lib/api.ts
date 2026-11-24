@@ -17,13 +17,13 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 async function requestApi(endpoint: string, options: RequestInit = {}): Promise<Response> {
   const url = `${API_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
+  const headers = new Headers(options.headers);
+  if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+
   const res = await fetch(url, {
     ...options,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
+    headers,
   });
 
   if (res.status === 401) {
@@ -101,7 +101,12 @@ export async function deleteEmail(id: string, status: EmailStatus): Promise<{ su
 }
 
 export async function getEmailAttachment(emailId: string, attachmentId: string): Promise<Blob> {
-  const response = await requestApi(`/api/emails/${encodeURIComponent(emailId)}/attachments/${encodeURIComponent(attachmentId)}`);
+  const response = await requestApi(`/api/emails/${encodeURIComponent(emailId)}/attachments/${encodeURIComponent(attachmentId)}`, {
+    headers: { Accept: 'application/octet-stream' },
+  });
+  if (response.headers.get('content-type')?.split(';')[0] !== 'application/octet-stream') {
+    throw new Error('Could not read the attachment file');
+  }
   return response.blob();
 }
 

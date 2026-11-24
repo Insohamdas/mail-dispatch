@@ -1,25 +1,23 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: reachinbox_postgres_prod
+    container_name: mail_dispatch_postgres_prod
     restart: always
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-reachinbox}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-reachinbox_secure_pw}
-      POSTGRES_DB: ${POSTGRES_DB:-reachinbox_db}
+      POSTGRES_USER: ${POSTGRES_USER:-mail_dispatch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mail_dispatch_secure_pw}
+      POSTGRES_DB: ${POSTGRES_DB:-mail_dispatch_db}
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-reachinbox} -d ${POSTGRES_DB:-reachinbox_db}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mail_dispatch} -d ${POSTGRES_DB:-mail_dispatch_db}"]
       interval: 5s
       timeout: 5s
       retries: 5
 
   redis:
     image: redis:7-alpine
-    container_name: reachinbox_redis_prod
+    container_name: mail_dispatch_redis_prod
     restart: always
     command: redis-server --appendonly yes --appendfsync everysec
     volumes:
@@ -32,7 +30,7 @@ services:
 
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
-    container_name: reachinbox_es_prod
+    container_name: mail_dispatch_es_prod
     restart: always
     environment:
       - discovery.type=single-node
@@ -50,18 +48,24 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: reachinbox_backend_api
+    container_name: mail_dispatch_backend_api
     restart: always
     command: npm run start
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     environment:
       - NODE_ENV=production
       - PORT=5000
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-reachinbox}:${POSTGRES_PASSWORD:-reachinbox_secure_pw}@postgres:5432/${POSTGRES_DB:-reachinbox_db}?schema=public
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-mail_dispatch}:${POSTGRES_PASSWORD:-mail_dispatch_secure_pw}@postgres:5432/${POSTGRES_DB:-mail_dispatch_db}?schema=public
       - REDIS_URL=redis://redis:6379
-      - ELASTICSEARCH_NODE=http://elasticsearch:9200
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
       - JWT_SECRET=${JWT_SECRET}
+      - QUEUE_OPERATOR_EMAILS=${QUEUE_OPERATOR_EMAILS:-}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
@@ -69,7 +73,6 @@ services:
       - SLACK_CLIENT_ID=${SLACK_CLIENT_ID}
       - SLACK_CLIENT_SECRET=${SLACK_CLIENT_SECRET}
       - SLACK_REDIRECT_URI=${SLACK_REDIRECT_URI}
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
     depends_on:
       postgres:
         condition: service_healthy
@@ -82,14 +85,14 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: reachinbox_backend_worker
+    container_name: mail_dispatch_backend_worker
     restart: always
-    command: npm run worker
+    command: npm run start:worker
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-reachinbox}:${POSTGRES_PASSWORD:-reachinbox_secure_pw}@postgres:5432/${POSTGRES_DB:-reachinbox_db}?schema=public
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-mail_dispatch}:${POSTGRES_PASSWORD:-mail_dispatch_secure_pw}@postgres:5432/${POSTGRES_DB:-mail_dispatch_db}?schema=public
       - REDIS_URL=redis://redis:6379
-      - ELASTICSEARCH_NODE=http://elasticsearch:9200
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
       - WORKER_CONCURRENCY=${WORKER_CONCURRENCY:-5}
       - JWT_SECRET=${JWT_SECRET}
     depends_on:
@@ -102,10 +105,12 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: reachinbox_frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5000}
+    container_name: mail_dispatch_frontend
     restart: always
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:5000}
     depends_on:

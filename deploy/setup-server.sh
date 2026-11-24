@@ -29,7 +29,7 @@ if [ "$EUID" -ne 0 ]; then
   exit 1
 fi
 
-log "🚀 Starting ReachInbox Production Server Setup..."
+log "🚀 Starting Mail Dispatch Production Server Setup..."
 
 log "Configuring kernel vm.max_map_count for Elasticsearch..."
 sysctl -w vm.max_map_count=262144
@@ -121,20 +121,16 @@ success "Caddy configured and reloaded."
 
 log "Building and starting production containers..."
 docker compose --env-file "$PROJECT_ROOT/.env.production" -f "$PROJECT_ROOT/docker-compose.prod.yml" pull || true
-docker compose --env-file "$PROJECT_ROOT/.env.production" -f "$PROJECT_ROOT/docker-compose.prod.yml" up -d --build
+docker compose --env-file "$PROJECT_ROOT/.env.production" -f "$PROJECT_ROOT/docker-compose.prod.yml" build
 
-log "Waiting for PostgreSQL to become healthy..."
-sleep 6
+log "Applying Prisma migrations..."
+docker compose --env-file "$PROJECT_ROOT/.env.production" -f "$PROJECT_ROOT/docker-compose.prod.yml" run --rm backend-api npx prisma migrate deploy
 
-log "Running Prisma database migrations and seeding initial senders..."
-docker compose --env-file "$PROJECT_ROOT/.env.production" -f "$PROJECT_ROOT/docker-compose.prod.yml" exec -T backend-api npx prisma migrate deploy || true
-docker compose --env-file "$PROJECT_ROOT/.env.production" -f "$PROJECT_ROOT/docker-compose.prod.yml" exec -T backend-api npm run seed || true
-
-success "Database schema deployed and seed data initialized."
+docker compose --env-file "$PROJECT_ROOT/.env.production" -f "$PROJECT_ROOT/docker-compose.prod.yml" up -d --wait
 
 echo ""
 echo -e "${GREEN}===================================================================${NC}"
-echo -e "${GREEN}🎉 ReachInbox Production Stack Successfully Deployed!${NC}"
+echo -e "${GREEN}🎉 Mail Dispatch Production Stack Successfully Deployed!${NC}"
 echo -e "${GREEN}===================================================================${NC}"
 echo -e "Web Application:       ${BLUE}https://${DOMAIN:-localhost}${NC}"
 echo -e "Bull Board Telemetry:  ${BLUE}https://${DOMAIN:-localhost}/admin/queues${NC}"

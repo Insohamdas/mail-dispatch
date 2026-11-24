@@ -111,25 +111,4 @@ authRoutes.post('/logout', (_req: Request, res: Response) => {
   return res.json({ ok: true });
 });
 
-authRoutes.post('/dev-login', async (req: Request, res: Response) => {
-  const { email, name } = req.body;
-  const userEmail = email || 'dev@reachinbox.local';
-  const userName = name || 'ReachInbox Dev User';
-
-  const user = await prisma.user.upsert({
-    where: { email: userEmail },
-    update: { name: userName },
-    create: {
-      googleId: `dev_${Date.now()}`,
-      email: userEmail,
-      name: userName,
-      avatarUrl: null,
-    },
-  });
-
-  const token = signAuthToken({ userId: user.id, email: user.email });
-  setAuthCookie(res, token);
-  return res.json({ success: true, user, token });
-});
-
 export const authRouter = authRoutes;

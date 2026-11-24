@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { emailQueue, EMAIL_QUEUE_NAME } from '../../queue/emailQueue';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
+import { retryFailedEmail } from '../../services/retryEmail';
 
 export const queueRouter = Router();
 
@@ -89,7 +90,6 @@ queueRouter.get('/jobs', async (req: Request, res: Response) => {
           finishedOn: job.finishedOn,
           attemptsMade: job.attemptsMade,
           failedReason: job.failedReason,
-          stacktrace: job.stacktrace,
         };
       })
     );
@@ -117,7 +117,9 @@ queueRouter.post('/retry/:id', async (req: Request, res: Response) => {
     if (!job) {
       return res.status(404).json({ error: 'Job not found in queue' });
     }
-    await job.retry();
+    if (!(await retryFailedEmail(job.data.emailId))) {
+      return res.status(409).json({ error: 'This email is no longer ready to retry' });
+    }
     return res.json({ success: true, message: `Job ${job.id} re-queued for execution` });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'Failed to retry job' });
@@ -127,10 +129,11 @@ queueRouter.post('/retry/:id', async (req: Request, res: Response) => {
 queueRouter.post('/retry-all', async (_req: Request, res: Response) => {
   try {
     const failedJobs = await emailQueue.getFailed(0, 100);
+    let retriedCount = 0;
     for (const job of failedJobs) {
-      await job.retry();
+      if (await retryFailedEmail(job.data.emailId)) retriedCount++;
     }
-    return res.json({ success: true, retriedCount: failedJobs.length });
+    return res.json({ success: true, retriedCount });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'Failed to retry all jobs' });
   }

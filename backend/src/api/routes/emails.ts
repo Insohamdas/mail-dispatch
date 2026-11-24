@@ -5,7 +5,8 @@ import { prisma } from '../../config/prisma';
 import { idempotencyMiddleware } from '../idempotency';
 import { scheduleCampaign } from '../../services/scheduleService';
 import { removeEmailFromIndex, searchEmails, updateEmailInIndex } from '../../search/searchService';
-import { emailQueue, enqueueEmailJobs, pendingEmailStatuses, syncEmailJobSchedule } from '../../queue/emailQueue';
+import { emailQueue, pendingEmailStatuses, syncEmailJobSchedule } from '../../queue/emailQueue';
+import { retryFailedEmail } from '../../services/retryEmail';
 import { sanitizeEmailBody } from '../../mail/formatEmailBody';
 
 export const emailsRouter = Router();
@@ -42,18 +43,16 @@ const scheduleSchema = z.object({
     .array(
       z.object({
         email: z.string().email('Invalid email address'),
-        variables: z.record(z.string()).optional(),
+        variables: z.record(z.string(), z.string()).optional(),
       })
     )
-    .min(1, 'At least one recipient is required'),
-  startTime: z
-    .string()
-    .datetime()
-    .or(z.string())
+    .min(1, 'At least one recipient is required')
+    .max(10000, 'Schedule up to 10,000 recipients per request'),
+  startTime: z.iso.datetime({ offset: true })
     .transform((val) => new Date(val))
-    .default(() => new Date().toISOString()),
-  delayBetweenMs: z.coerce.number().min(0).default(2000),
-  hourlyLimit: z.coerce.number().min(1).default(50),
+    .default(() => new Date()),
+  delayBetweenMs: z.coerce.number().int().min(0).max(3600000).default(2000),
+  hourlyLimit: z.coerce.number().int().min(1).max(100000).default(50),
   senderId: z.string().optional(),
   attachments: z.array(attachmentSchema)
     .max(10, 'Attach up to 10 files')
@@ -288,7 +287,7 @@ emailsRouter.patch('/:id', async (req: Request, res: Response, next: NextFunctio
       subject,
       ...(body && { body: body.text }),
       ...(scheduledAt && { scheduledAt, status: EmailStatus.SCHEDULED }),
-    }, true);
+    }, true).catch(() => {});
     return res.json({ success: true });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -342,30 +341,9 @@ emailsRouter.post('/:id/retry', async (req: Request, res: Response, next: NextFu
       return res.status(400).json({ error: 'Only FAILED emails can be retried' });
     }
 
-    const jobId = `email:${email.id}`;
-    const existingJob = await emailQueue.getJob(jobId);
-    if (existingJob) {
-      try {
-        await existingJob.remove();
-      } catch {}
+    if (!(await retryFailedEmail(email.id, userId))) {
+      return res.status(409).json({ error: 'This email is no longer ready to retry' });
     }
-
-    const now = new Date();
-    await prisma.email.update({
-      where: { id: email.id },
-      data: {
-        status: 'SCHEDULED',
-        scheduledAt: now,
-        errorMessage: null,
-      },
-    });
-
-    await enqueueEmailJobs([{ id: email.id, scheduledAt: now }]);
-
-    updateEmailInIndex(email.id, {
-      status: 'SCHEDULED',
-      scheduledAt: now,
-    }).catch(() => {});
 
     return res.json({
       success: true,

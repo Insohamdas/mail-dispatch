@@ -16,7 +16,7 @@ if slotTs >= nextHourStartMs then
   return { 'HOUR_FULL', nextHourStartMs, currentCount }
 end
 
-if slotTs > nowMs + 250 then
+if slotTs > nowMs then
   return { 'WAIT', slotTs, currentCount }
 end
 
@@ -26,6 +26,6 @@ if newCount == 1 then
 end
 
 local newNextSend = slotTs + minDelayMs
-redis.call('SET', KEYS[2], newNextSend, 'EX', 3600)
+redis.call('SET', KEYS[2], newNextSend, 'PX', math.max(3600000, minDelayMs + 1000))
 
 return { 'OK', newNextSend, newCount }

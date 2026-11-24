@@ -9,12 +9,6 @@ import { prisma } from './config/prisma';
 async function main() {
   console.log(`Starting BullMQ worker (queue: 'email-send', concurrency: ${env.WORKER_CONCURRENCY})`);
 
-  try {
-    await reconcileOnBoot();
-  } catch (err: any) {
-    console.error('Reconciliation error on startup:', err.message);
-  }
-
   let isShuttingDown = false;
   async function gracefulShutdown(signal: string) {
     if (isShuttingDown) return;
@@ -36,6 +30,11 @@ async function main() {
 
   process.on('SIGINT', () => gracefulShutdown('SIGINT'));
   process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  emailWorker.on('error', (err) => console.error('Queue worker error:', err));
+
+  const report = await reconcileOnBoot();
+  console.log('Worker reconciliation:', report);
+  if (!isShuttingDown) await emailWorker.run();
 }
 
 main().catch((err) => {

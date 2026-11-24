@@ -1,3 +1,5 @@
+import { errors } from '@elastic/elasticsearch';
+import { prisma } from '../config/prisma';
 import { elasticsearchClient } from '../config/elasticsearch';
 
 export const EMAILS_INDEX = 'emails';
@@ -70,7 +72,7 @@ export async function bulkIndexEmails(docs: EmailSearchDocument[]): Promise<void
     const chunk = docs.slice(i, i + CHUNK_SIZE);
     try {
       const operations = chunk.flatMap((doc) => [
-        { index: { _index: EMAILS_INDEX, _id: doc.id } },
+        { create: { _index: EMAILS_INDEX, _id: doc.id } },
         {
           id: doc.id,
           userId: doc.userId,
@@ -112,8 +114,32 @@ export async function updateEmailInIndex(
       id,
       doc,
       refresh,
+      retry_on_conflict: 3,
     });
-  } catch {}
+  } catch (error) {
+    if (!(error instanceof errors.ResponseError) || error.statusCode !== 404) return;
+
+    const message = await prisma.email.findUnique({
+      where: { id },
+      select: {
+        campaignId: true, recipient: true, subject: true, body: true, status: true,
+        scheduledAt: true, sentAt: true, previewUrl: true,
+        campaign: { select: { userId: true } },
+        sender: { select: { email: true } },
+      },
+    });
+    if (!message) return;
+    const { campaign, sender, ...fields } = message;
+    const document = { ...fields, id, userId: campaign.userId, senderEmail: sender.email };
+    await elasticsearchClient.update({
+      index: EMAILS_INDEX,
+      id,
+      doc: document,
+      doc_as_upsert: true,
+      refresh,
+      retry_on_conflict: 3,
+    });
+  }
 }
 
 export async function removeEmailFromIndex(id: string): Promise<void> {

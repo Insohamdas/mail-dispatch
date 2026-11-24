@@ -2,7 +2,8 @@ import jwt from 'jsonwebtoken';
 import { Response } from 'express';
 import { env } from '../config/env';
 
-export const AUTH_COOKIE_NAME = 'reachinbox_token';
+export const AUTH_COOKIE_NAME = 'mail_dispatch_token';
+export const LEGACY_AUTH_COOKIE_NAME = 'reachinbox_token';
 
 export interface AuthTokenPayload {
   userId: string;
@@ -32,12 +33,14 @@ export function setAuthCookie(res: Response, token: string): void {
 }
 
 export function clearAuthCookie(res: Response): void {
-  res.clearCookie(AUTH_COOKIE_NAME, {
+  const options = {
     httpOnly: true,
     secure: env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    sameSite: 'lax' as const,
     path: '/',
-  });
+  };
+  res.clearCookie(AUTH_COOKIE_NAME, options);
+  res.clearCookie(LEGACY_AUTH_COOKIE_NAME, options);
 }
 
 export const signJwt = (payload: { id: string; email: string; name?: string }) =>

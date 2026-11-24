@@ -284,7 +284,7 @@ export function renderQueueDashboardHtml(): string {
       const toast = document.createElement('div');
       toast.className = 'pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg border text-xs font-medium flex items-center gap-2 transform transition-all duration-200 translate-y-2 opacity-0 ' + 
         (type === 'error' ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-zinc-900 text-white border-zinc-800');
-      toast.innerHTML = message;
+      toast.textContent = message;
       container.appendChild(toast);
       setTimeout(() => {
         toast.classList.remove('translate-y-2', 'opacity-0');
@@ -498,6 +498,7 @@ export function renderQueueDashboardHtml(): string {
 
       let html = '';
       jobs.forEach(job => {
+        if (!/^email:em_[0-9a-f]+$/.test(job.id)) return;
         const isDelayed = job.state === 'delayed';
         const timingText = isDelayed 
           ? '<span class="text-amber-700 font-medium">' + formatDelay(job.delay, job.timestamp) + '</span>'
@@ -516,8 +517,8 @@ export function renderQueueDashboardHtml(): string {
           '</td>' +
           '<td class="py-3 px-4">' + getStateBadge(job.state) + '</td>' +
           '<td class="py-3 px-4 max-w-xs">' +
-            '<p class="font-medium text-[13px] text-[#0d0d0d] truncate">' + (job.recipient || '-') + '</p>' +
-            '<p class="text-xs text-zinc-500 truncate mt-0.5">' + (job.subject || '-') + '</p>' +
+            '<p class="font-medium text-[13px] text-[#0d0d0d] truncate">' + escapeText(job.recipient || '-') + '</p>' +
+            '<p class="text-xs text-zinc-500 truncate mt-0.5">' + escapeText(job.subject || '-') + '</p>' +
           '</td>' +
           '<td class="py-3 px-4 text-zinc-600 text-xs">' + timingText + '</td>' +
           '<td class="py-3 px-4 tabular-nums font-medium text-xs">' +
@@ -539,10 +540,16 @@ export function renderQueueDashboardHtml(): string {
       initIcons();
     }
 
+    function escapeText(value) {
+      return String(value).replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[ch]);
+    }
+
     function openInspector(id, event) {
       if (event) event.stopPropagation();
       const job = currentJobs.find(j => j.id === id);
-      if (!job) return;
+      if (!job || !/^email:em_[0-9a-f]+$/.test(job.id)) return;
 
       const modal = document.getElementById('inspector-modal');
       const content = document.getElementById('inspector-content');
@@ -550,7 +557,7 @@ export function renderQueueDashboardHtml(): string {
 
       let errorHtml = '';
       if (job.failedReason) {
-        errorHtml = '<div><span class="text-rose-600 font-semibold block text-[11px] mb-0.5">Failure Reason</span><p class="bg-rose-50 text-rose-800 p-2.5 rounded-xl border border-rose-200/80 mono text-[11px] break-all">' + job.failedReason + '</p></div>';
+        errorHtml = '<div><span class="text-rose-600 font-semibold block text-[11px] mb-0.5">Failure Reason</span><p class="bg-rose-50 text-rose-800 p-2.5 rounded-xl border border-rose-200/80 mono text-[11px] break-all">' + escapeText(job.failedReason) + '</p></div>';
       }
 
       content.innerHTML = 
@@ -559,8 +566,8 @@ export function renderQueueDashboardHtml(): string {
           '<div><span class="text-zinc-400 block text-[11px]">State</span><div class="mt-1">' + getStateBadge(job.state) + '</div></div>' +
           '<div><span class="text-zinc-400 block text-[11px]">Attempts Made</span><p class="font-semibold text-zinc-800 mt-1">' + job.attemptsMade + ' of 3</p></div>' +
         '</div>' +
-        '<div><span class="text-zinc-400 block text-[11px] mb-0.5">Lead Recipient</span><p class="font-medium text-zinc-900 bg-zinc-50 p-2.5 rounded-xl border border-zinc-200/60">' + (job.recipient || '-') + '</p></div>' +
-        '<div><span class="text-zinc-400 block text-[11px] mb-0.5">Subject Template</span><p class="text-zinc-700 bg-zinc-50 p-2.5 rounded-xl border border-zinc-200/60">' + (job.subject || '-') + '</p></div>' +
+        '<div><span class="text-zinc-400 block text-[11px] mb-0.5">Lead Recipient</span><p class="font-medium text-zinc-900 bg-zinc-50 p-2.5 rounded-xl border border-zinc-200/60">' + escapeText(job.recipient || '-') + '</p></div>' +
+        '<div><span class="text-zinc-400 block text-[11px] mb-0.5">Subject Template</span><p class="text-zinc-700 bg-zinc-50 p-2.5 rounded-xl border border-zinc-200/60">' + escapeText(job.subject || '-') + '</p></div>' +
         errorHtml +
         '<div class="bg-zinc-50 p-3 rounded-xl border border-zinc-200/60 space-y-1 mono text-[11px] text-zinc-600">' +
           '<p>Created: ' + new Date(job.timestamp).toLocaleString() + '</p>' +

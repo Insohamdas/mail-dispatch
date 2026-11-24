@@ -22,24 +22,24 @@ async function runChaosTest() {
   const cleanup = hasFlag('cleanup');
 
   console.log('===============================================================');
-  console.log('🔥 ReachInbox Chaos & Crash Recovery Test');
+  console.log('🔥 Mail Dispatch Chaos & Crash Recovery Test');
   console.log(`Config: count=${count}, hourlyLimit=${hourlyLimit}, delayMs=${delayMs}, cleanup=${cleanup}`);
   console.log('===============================================================\n');
 
   console.log('[Step 1/6] Verifying test user, active senders, and resetting Redis rate-limit counters...');
   const user = await prisma.user.upsert({
-    where: { email: 'chaos-tester@reachinbox.test' },
+    where: { email: 'chaos-tester@mail-dispatch.test' },
     update: {},
     create: {
       googleId: 'chaos-tester-google-id',
-      email: 'chaos-tester@reachinbox.test',
+      email: 'chaos-tester@mail-dispatch.test',
       name: 'Chaos Test Agent',
     },
   });
 
   const senders = await prisma.sender.findMany({ where: { isActive: true } });
   if (senders.length === 0) {
-    console.error('❌ No active senders found. Please run "npm run seed" first.');
+    console.error('❌ No active senders found. Please run "npm run prisma:seed" first.');
     process.exit(1);
   }
   console.log(`✓ Active senders found: ${senders.length} (${senders.map((s) => s.email).join(', ')})`);
@@ -56,7 +56,7 @@ async function runChaosTest() {
 
   console.log(`\n[Step 2/6] Bulk-scheduling ${count} emails across ${senders.length} senders...`);
   const recipients = Array.from({ length: count }, (_, i) => ({
-    email: `chaos_${Date.now()}_lead${i + 1}@loadtest-reachinbox.com`,
+    email: `chaos_${Date.now()}_lead${i + 1}@mail-dispatch.test`,
     variables: {
       firstName: `Lead${i + 1}`,
       company: `VentureCo ${i + 1}`,

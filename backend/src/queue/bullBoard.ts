@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
+import { env } from '../config/env';
 import { emailQueue } from './emailQueue';
 import { renderQueueDashboardHtml } from './queueDashboardHtml';
 
@@ -9,22 +10,22 @@ const serverAdapter = new ExpressAdapter();
 serverAdapter.setBasePath('/admin/queues');
 
 createBullBoard({
-  queues: [new BullMQAdapter(emailQueue as any) as any],
+  queues: [new BullMQAdapter(emailQueue as any, { readOnlyMode: true }) as any],
   serverAdapter: serverAdapter,
   options: {
     uiConfig: {
       boardTitle: 'Mail Dispatch Engine',
       boardLogo: {
-        path: 'http://localhost:3000/dispatch.svg',
+        path: new URL('/dispatch.svg', env.FRONTEND_URL).href,
         width: 140,
         height: 32,
       },
       favIcon: {
-        default: 'http://localhost:3000/favicon.svg',
-        alternative: 'http://localhost:3000/favicon.svg',
+        default: new URL('/favicon.svg', env.FRONTEND_URL).href,
+        alternative: new URL('/favicon.svg', env.FRONTEND_URL).href,
       },
       miscLinks: [
-        { text: '← Back to Mail Dispatch', url: 'http://localhost:3000/dashboard' },
+        { text: '← Back to Mail Dispatch', url: new URL('/dashboard', env.FRONTEND_URL).href },
       ],
     },
   },

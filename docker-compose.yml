@@ -1,25 +1,25 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: reachinbox_postgres
+    container_name: mail_dispatch_postgres
     restart: always
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: reachinbox
+      POSTGRES_DB: ${POSTGRES_DB:-mail_dispatch}
     ports:
       - "5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d reachinbox"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-mail_dispatch}"]
       interval: 5s
       timeout: 5s
       retries: 5
 
   redis:
     image: redis:7-alpine
-    container_name: reachinbox_redis
+    container_name: mail_dispatch_redis
     restart: always
     command: redis-server --appendonly yes --appendfsync everysec
     ports:
@@ -34,7 +34,7 @@ services:
 
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
-    container_name: reachinbox_elasticsearch
+    container_name: mail_dispatch_elasticsearch
     restart: always
     environment:
       - discovery.type=single-node

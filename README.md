@@ -1,337 +1,165 @@
-# ReachInbox Distributed Email Job Scheduler
+# Mail Dispatch
 
-A crash-resilient, production-grade distributed cold email scheduling platform engineered with **Next.js 15**, **Express TypeScript**, **BullMQ v5 + Redis 7 (AOF enabled)** delayed jobs, **PostgreSQL 16 (Prisma)**, **Elasticsearch 8** instant full-text search, pooled **Ethereal SMTP**, **Google OAuth 2.0**, **Slack OAuth v2** rate-limit alerting, and an **Isolated OpenAI Compose Layer**.
+Mail Dispatch schedules personalized email from a Next.js dashboard. Express records one delivery per recipient in PostgreSQL. A separate BullMQ worker sends each message when its scheduled time, sender quota, and spacing rules allow. The default setup uses Ethereal Email, so you can inspect the message and its attachments without delivering mail to a real inbox.
 
----
+[Run locally](#run-locally) · [Environment](#environment) · [Architecture](#architecture) · [Implemented features](#implemented-features) · [Production release gates](#production-release-gates)
 
-## 🏗️ Architecture Overview
+## Run locally
 
-```text
-                                  ┌───────────────────────────┐
-                                  │   Next.js 15 Dashboard    │
-                                  │  (Tailwind + shadcn/ui +  │
-                                  │   TanStack Query + Auth)  │
-                                  └─────────────┬─────────────┘
-                                                │ HTTPS / REST (JWT Cookie)
-                                                ▼
-┌─────────────────────┐           ┌───────────────────────────┐           ┌──────────────────────┐
-│    Google OAuth     │◄─────────►│   Express.js API Server   │◄─────────►│    Slack OAuth v2    │
-│ (User Login/Session)│           │ (Zod + Bull Board UI at   │           │  (incoming-webhook)  │
-└─────────────────────┘           │       /admin/queues)      │           └──────────────────────┘
-                                  └──┬──────────┬──────────┬──┘
-             1. Transactional Write  │          │          │ 3. Async Bulk Index
-             (Campaign + Emails)     │          │          │    & Instant Search
-                                     ▼          │          ▼
-                          ┌──────────────────┐  │  ┌──────────────────┐
-                          │   PostgreSQL 16  │  │  │ Elasticsearch 8  │
-                          │ (Source of Truth │  │  │ (Full-text Index │
-                          │  & Idempotency)  │  │  │  on Email Logs)  │
-                          └────────▲─────────┘  │  └────────▲─────────┘
-                                   │            │ 2. addBulk()      │
-                       Boot        │            ▼ (jobId=email:{id})│
-                    Reconciler     │  ┌──────────────────────────┐  │
-                                   │  │    Redis 7 (AOF On)      │  │
-                                   │  │ • BullMQ Delayed Queue   │  │
-                                   │  │ • Hourly Quota Counters  │  │
-                                   │  │ • Next-Send Pointers     │  │
-                                   │  │ • Slack Alert Dedup Lock │  │
-                                   │  └────────────┬─────────────┘  │
-                                   │               │ Job Due        │
-                                   │               ▼                │
-                                   │  ┌──────────────────────────┐  │
-                                   ├──┤    BullMQ v5 Worker      ├──┘
-                                   │  │  (Configurable Concur.)  │  Update Status
-                                   │  └─────┬──────────────┬─────┘  (Non-blocking)
-                                   │        │
-                                   │        ▼
-                                   │  ┌──────────────────────────┐
-                                   │  │ Pooled Ethereal SMTP     │
-                                   └──┤ (Persistent Connections) │
-                                      └──────────────────────────┘
+Use Node.js 24, npm, and Docker with Compose v2. Start in the repository root. Docker runs PostgreSQL 16, Redis 7, and Elasticsearch 8. The API, worker, and frontend each run in their own terminal.
 
-                   Isolated Fail-Open AI Layer (Non-blocking):
-                   ┌──────────────────────────────────────────────┐
-                   │  POST /api/ai/autocomplete (gpt-4o-mini)     │
-                   │  POST /api/ai/voice-compose (gpt-4o-mini)    │
-                   └──────────────────────────────────────────────┘
-```
+### 1. Start the data services
 
----
-
-## ⚡ Core Technical Guardrails ("What NOT to do" vs "What TO do")
-
-| Core Area | ❌ What NOT to Do (Anti-Patterns) | ✅ What TO Do (Production Implementation) |
-| :--- | :--- | :--- |
-| **Scheduling Engine** | Using `node-cron`, `cron`, `agenda`, `setInterval`, or OS-level `crontab`. | **BullMQ v5 Delayed Jobs** (`delay = targetMs - nowMs`) with pre-allocated staggered timestamp slots. **Zero cron libraries used.** |
-| **Worker Engine** | Deprecated BullMQ v1 `QueueScheduler`. | Native BullMQ v5 worker with `(job, token)` and `job.moveToDelayed()` + `throw new DelayedError()`. |
-| **Rate Limiter** | In-memory variables (`let count = 0`) that wipe on restart or fail across worker instances. | **Atomic Redis Lua Script** executing `INCR` + `EXPIRE` atomically per sender hour window (`rl:{senderId}:{YYYY-MM-DD-HH}`). |
-| **Limit Spilling** | Throwing generic `Error` or dumping jobs into Dead Letter Queues (DLQ). | Rescheduling via `job.moveToDelayed(nextHourTs)` preserving retry attempts and updating DB state to `RATE_LIMITED`. |
-| **Persistence** | Default in-memory Redis RAM configuration. | **Redis with AOF persistence** (`--appendonly yes`) + named volumes + **Startup Boot Reconciler** on process boot. |
-| **Deduplication** | Retrying jobs blindly, risking duplicate sends to recipients. | **Triple-layer Idempotency**: Deterministic `jobId = "email:" + id`, DB `@@unique([campaignId, recipient])`, atomic SQL state claims. |
-| **Slack Alerts** | Hardcoded webhooks or spamming 500 alerts for 500 rate-limited emails. | **Slack OAuth v2** (`incoming-webhook` scope) + **Redis atomic lock** (`SET slack_alert:... 1 NX EX 3600`) ensuring max 1 alert/sender/hour. |
-| **Search Engine** | Querying PostgreSQL using `LIKE %query%`. | **Elasticsearch 8 integration** with async bulk indexing and instant sub-second multi-field prefix & fuzzy search. |
-| **AI Layer** | Blocking worker or DB operations on LLM calls. | **Strictly Isolated Fail-Open AI Module** returning empty fallback on key missing or timeout without affecting queuing. |
-
----
-
-## 🚀 Step-by-Step Setup Instructions
-
-### 1. Prerequisites
-- **Docker & Docker Compose** (v24+)
-- **Node.js 20+** & **npm**
-
-### 2. Infrastructure Setup
-Start the local PostgreSQL, Redis (with Append-Only File persistence), and Elasticsearch containers:
-
-```bash
-# Clone the repository
-git clone https://github.com/your-username/reachinbox-scheduler.git
-cd reachinbox-scheduler
-
-# Start containerized services
-docker compose up -d
-
-# Verify containers are healthy
+```sh
+docker compose up -d --wait
 docker compose ps
 ```
 
-The services will expose:
-- **PostgreSQL 16**: `localhost:5432` (`reachinbox` / `postgres` / `postgres`)
-- **Redis 7 (AOF enabled)**: `localhost:6379`
-- **Elasticsearch 8.15**: `localhost:9200`
+If you already have a local PostgreSQL volume, set `POSTGRES_DB` in the root `.env` to the database named in your existing `DATABASE_URL` before recreating the containers. Keep the same volume and database URL to retain your data.
 
-### 3. Environment Configuration
+All three services should report healthy. Local Compose publishes PostgreSQL on port 5432, Redis on 6379, and Elasticsearch on 9200. Use this configuration on a trusted development machine.
 
-Copy `.env.example` to both the root and `backend/`:
+### 2. Configure sign-in and the browser
 
-```bash
-cp .env.example .env
-cp .env.example backend/.env
+```sh
+cp -n .env.example backend/.env
 ```
 
-#### How to configure third-party credentials:
-1. **Google OAuth 2.0 (Required for Login)**:
-   - Navigate to [Google Cloud Console](https://console.cloud.google.com/) -> **APIs & Services** -> **Credentials**.
-   - Create an **OAuth 2.0 Client ID** (Application type: *Web application*).
-   - Set Authorized redirect URI to: `http://localhost:4000/api/auth/google/callback`.
-   - Copy Client ID and Client Secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+Edit `backend/.env`. Create a Google OAuth **Web application** client, register the exact redirect URI below, and enter its client ID and secret. If your Google consent configuration limits sign-in to test users, add the account you will use. The dashboard’s **Login with Google** button needs these credentials. [Google Cloud credentials](https://console.cloud.google.com/apis/credentials)
 
-2. **Slack OAuth v2 (Optional for Rate-Limit Alerting)**:
-   - Navigate to [Slack API: Your Apps](https://api.slack.com/apps) -> **Create New App** -> **From scratch**.
-   - Under **OAuth & Permissions** -> **User Token Scopes / Bot Scopes**, add `incoming-webhook`.
-   - Set Redirect URL to: `http://localhost:4000/api/slack/oauth/callback`.
-   - Copy Client ID, Client Secret, and Signing Secret into `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, and `SLACK_SIGNING_SECRET`.
-
-3. **OpenAI API Key (Optional for AI Composer)**:
-   - Provide your `OPENAI_API_KEY` (e.g. `sk-...`).
-   - If omitted, the scheduler and manual composer continue working 100% (fail-open mode).
-
-### 4. Backend Database Setup & Seeding
-
-```bash
-cd backend
-
-# Install dependencies
-npm install
-
-# Apply Prisma database migrations
-npx prisma migrate dev --name init
-
-# Seed 3 auto-generated Ethereal SMTP senders
-npm run seed
+```dotenv
+GOOGLE_CLIENT_ID=your-client-id
+GOOGLE_CLIENT_SECRET=your-client-secret
+GOOGLE_CALLBACK_URL=http://localhost:4000/api/auth/google/callback
+FRONTEND_URL=http://localhost:3000
 ```
 
-> **Note on Ethereal SMTP**: The seed script calls `nodemailer.createTestAccount()` to automatically provision 3 real Ethereal SMTP sender accounts with valid credentials and sets their hourly limits to 50 emails/hour and 2,000ms delay.
+Generate a signing secret with `openssl rand -hex 32` and use its output for `JWT_SECRET`. The browser defaults to the local API. To configure it explicitly, put the following line in `frontend/.env.local` and restart Next.js after editing it.
 
-### 5. Running the Application
-
-Open three terminal windows for local development:
-
-```bash
-# Terminal 1: Start Express API server (port 4000)
-cd backend
-npm run dev
-
-# Terminal 2: Start BullMQ Queue Worker (standalone process)
-cd backend
-npm run worker
-
-# Terminal 3: Start Next.js Frontend (port 3000)
-cd frontend
-npm install
-npm run dev
+```dotenv
+NEXT_PUBLIC_API_URL=http://localhost:4000
 ```
 
-Visit **`http://localhost:3000`** in your browser.
-Bull Board queue monitoring dashboard is available at **`http://localhost:4000/admin/queues`**.
+### 3. Apply the schema and provision Ethereal senders
 
----
-
-## 🔬 Core Mechanism Deep-Dives
-
-### 1. Zero-Cron Pre-Allocated Scheduling Engine
-ReachInbox strictly eliminates OS crons or libraries like `node-cron` / `agenda`.
-When scheduling bulk campaigns via `scheduleService.ts`:
-1. The service calculates exact future timestamps for each lead, staggering deliveries across active senders in round-robin fashion respecting `delayBetweenMs` and `hourlyLimit`.
-2. All emails are inserted into PostgreSQL within a single high-throughput transactional batch (`createMany`).
-3. Jobs are pushed to BullMQ via `enqueueEmailJobs()` with a deterministic delayed option:
-   ```typescript
-   const delay = Math.max(0, email.scheduledAt.getTime() - Date.now());
-   await emailQueue.add('send-email', { emailId: email.id }, {
-     jobId: `email:${email.id}`,
-     delay,
-     attempts: 3,
-     backoff: { type: 'exponential', delay: 5000 },
-     removeOnComplete: true,
-   });
-   ```
-4. BullMQ stores delayed jobs in a Redis sorted set ordered by execution Unix timestamp. When a job's timestamp arrives, Redis promotes it to the active list without polling loops.
-
-### 2. Restart Persistence & Crash Recovery
-- **Redis AOF Configuration**: Redis runs with `--appendonly yes --appendfsync everysec` mapped to persistent Docker volumes. In-flight delayed timers survive sudden restarts with at most 1 second of fsync exposure.
-- **Startup Boot Reconciler (`bootReconciler.ts`)**:
-  When the worker process starts, it performs a 2-stage healing audit before consuming jobs:
-  1. Any email stuck in `SENDING` state whose worker process crashed mid-flight is updated to `FAILED` with message `"Interrupted by worker restart"`.
-  2. Any `SCHEDULED` or `RATE_LIMITED` email in Postgres whose BullMQ job is missing from Redis is re-enqueued with its original scheduled timestamp.
-
-### 3. Atomic Token-Bucket Rate Limiter & Concurrency
-Rate limiting must be atomic across distributed workers. We enforce this using an atomic Redis Lua script (`reserveSlotAndQuota.lua`):
-1. Calculates hourly bucket key `rl:{senderId}:{YYYY-MM-DD-HH}` and sliding delay pointer `next_send:{senderId}`.
-2. In a single atomic transaction:
-   - If hourly count >= limit: Returns `HOUR_FULL`.
-   - If current timestamp < next send pointer: Updates pointer and returns `WAIT` with next available millisecond.
-   - Otherwise: Increments counter (`INCR`), sets TTL to 3,900s, updates `next_send`, and returns `OK`.
-3. If `HOUR_FULL`, the worker shifts the job to the next hour window with jitter using BullMQ v5 native delay advancement:
-   ```typescript
-   await job.moveToDelayed(nextHourTs, token);
-   throw new DelayedError();
-   ```
-   This defers the job without burning retry attempts or dumping it into a Dead Letter Queue.
-
-### 4. Triple-Layer Idempotency Guard
-To ensure cold outreach leads are **never** emailed twice:
-1. **BullMQ Deterministic Job ID**: `jobId = "email:" + email.id`. Even if `add()` is triggered repeatedly, Redis ignores duplicates.
-2. **Database Unique Constraint**: `@@unique([campaignId, recipient])` prevents duplicate leads in the same campaign.
-3. **Atomic State Transition**: Workers claim jobs via atomic SQL:
-   ```typescript
-   const claim = await prisma.email.updateMany({
-     where: { id: email.id, status: { in: ['SCHEDULED', 'RATE_LIMITED'] } },
-     data: { status: 'SENDING', processingStartedAt: new Date() },
-   });
-   if (claim.count === 0) {
-     await refundQuota(email.senderId, hourWindow);
-     return { skipped: true };
-   }
-   ```
-   If another worker already picked up the email, the claim count returns `0` and the worker safely aborts.
-
-### 5. Slack OAuth v2 & Deduplicated Rate-Limit Alerts
-- Users connect Slack via OAuth v2 with `incoming-webhook` scope. Webhook URLs are stored dynamically per user in PostgreSQL.
-- Rate-limit alerts are sent in rich Slack Block Kit format showing the sender email, limit, and exact reset time.
-- **Hourly Deduplication**: To avoid spamming Slack channels when thousands of emails hit an hourly cap simultaneously, the worker acquires an atomic Redis lock:
-  ```typescript
-  const locked = await redisClient.set(`slack_alert:${senderId}:${hourWindow}`, '1', 'EX', 3600, 'NX');
-  if (locked) {
-    await sendSlackBlockAlert(...);
-  }
-  ```
-  This guarantees at most 1 Slack notification per sender per hour.
-
----
-
-## 🧪 1,000-Email Chaos & Crash Recovery Test
-
-The repository includes a standalone chaos test script that validates crash tolerance, zero email loss, zero duplicate sends, and strict hourly rate limit adherence under forceful process crashes (`kill -9`).
-
-### Running the Test
-```bash
+```sh
 cd backend
-
-# Quick sanity run (20 emails)
-npm run chaos -- --count=20 --cleanup
-
-# Full ReachInbox 1,000-Email Chaos Test
-npm run chaos -- --count=1000 --hourlyLimit=5 --delayMs=1000 --cleanup
+npm ci
+npx prisma generate
+npx prisma migrate deploy
+npm run prisma:seed
 ```
 
-### Chaos Test Lifecycle
-1. **State Reset**: Verifies test user & senders, and purges Redis rate-limit counters.
-2. **Ingestion & Ingestion Latency**: Schedules 1,000 emails with `{{firstName}}` and `{{company}}` template variables, logging total ingestion duration and round-robin sender assignment.
-3. **Mid-Flight `kill -9`**: Spawns a real worker child process, monitors live transitions, and forcefully terminates the worker with `child.kill('SIGKILL')` while emails are being sent.
-4. **Recovery & Reconciliation**: Waits 2 seconds in crashed state, spawns a fresh recovery worker that runs `reconcileOnBoot()`, processes the queue for 8 seconds, and stops gracefully with `SIGTERM`.
-5. **Auditing & Assertions**: Audits PostgreSQL, BullMQ, and Redis, generating a pass/fail table:
-   - **Zero Duplicates**: Verifies `COUNT(*) === COUNT(DISTINCT recipient)` and no message ID was duplicated.
-   - **Zero Lost Jobs**: Asserts 100% of the 1,000 emails are accounted for across `SENT`, `RATE_LIMITED`, `SCHEDULED` in BullMQ, or `FAILED` (if killed mid-SMTP).
-   - **Rate Limits Respected**: Confirms no sender's Redis hourly counter exceeded the configured `hourlyLimit`.
-6. **Cleanup**: Automatically purges test jobs, database rows, Elasticsearch documents, and Redis keys when `--cleanup` is specified.
+The seed calls Nodemailer’s Ethereal account service until the database has three active senders. It prints their addresses and stores each account’s SMTP host, port, username, and password in PostgreSQL. Each new sender starts with **50 emails per hour** and **2 seconds between reservations**. Running the seed again with three active senders leaves those accounts in place. Provisioning needs outbound HTTPS, and the worker needs outbound SMTP access to the returned host and port. No SMTP environment variables or manual Ethereal sign-up are required. [Sender seed](backend/prisma/seed.ts)
 
----
+### 4. Start the app
 
-## 🤖 Isolated AI Compose Module
+Open three terminals, each starting in the repository root.
 
-The AI layer is built to assist cold email writers without impacting the core queue pipeline:
+| Terminal | Command | What it runs |
+| --- | --- | --- |
+| 1 | `cd backend && npm run dev` | Express API on port 4000 |
+| 2 | `cd backend && npm run worker` | BullMQ consumer for the `email-send` queue |
+| 3 | `cd frontend && npm ci && npm run dev` | Next.js on port 3000. On subsequent starts, use `npm run dev` from this directory. |
 
-1. **Gmail-Style Inline Tab Autocomplete**:
-   - `POST /api/ai/autocomplete` powered by `gpt-4o-mini`.
-   - Dual-layer mirrored `<SmartTextarea>` overlays ghost text suggestion at cursor end.
-   - Pressing `Tab` accepts the suggestion; `Esc` dismisses it.
-   - 450ms debouncing and `AbortController` cancellation prevent UI jitter.
-   - **Fail-Open**: If OpenAI is not configured, disabled, or rate-limited, the endpoint immediately returns `200 { suggestion: "" }`. Typing never breaks.
+Open [Mail Dispatch](http://localhost:3000). Check [API health](http://localhost:4000/health) for PostgreSQL, Redis, and Elasticsearch. HTTP 200 means all three responded. The endpoint returns 503 and names the unhealthy service otherwise. Worker and SMTP health require a delivery check.
 
-2. **Voice-to-Informal Cold Outreach**:
-   - Web Speech API listens continuously to user speech dictation.
-   - `POST /api/ai/voice-compose` transforms unstructured stream-of-consciousness dictation into a polished, conversational cold email.
-   - Weaves in CSV personalization tokens (`{{firstName}}`, `{{company}}`) automatically.
-   - If key is missing, fails cleanly with a friendly `503` toast without crashing the form.
+### 5. Verify a delivery
 
----
+1. Sign in, open **Compose**, and select a seeded sender. Enter `reader@example.com`, a recognizable subject, and a short message. Attach a small text file.
+2. Open **Send Later**, choose **In 2 minutes**, confirm the time, and submit. Find the message in **Scheduled**. The scheduled time is the earliest eligible send time.
+3. After the worker processes it, open the message in **Sent**. Preview the attachment, then select **Open Ethereal preview** to inspect the captured SMTP message and its attachment. Ethereal captures mail addressed to any recipient. Its preview is the delivery check for this setup.
 
-## ⚖️ Assumptions, Shortcuts & Trade-Offs
+To stop local development, press Ctrl+C in each application terminal and run `docker compose stop` from the root. Named volumes retain the data. Repeat steps 1 and 4 to resume.
 
-1. **At-Most-Once Delivery on Mid-SMTP SIGKILL**:
-   - *Trade-Off*: When a worker process receives `kill -9` *after* opening an SMTP socket but *before* writing the confirmation to Postgres, `bootReconciler` marks that email `FAILED` rather than automatically re-sending it.
-   - *Rationale*: In cold email outreach, a duplicate email sent to an enterprise lead is far more damaging to sender reputation than an email flagged as `FAILED` for manual review in the UI.
-2. **Eventual Consistency in Elasticsearch**:
-   - *Trade-Off*: Elasticsearch bulk indexing and worker status updates are executed asynchronously (`.catch(() => {})`) outside the database transaction.
-   - *Rationale*: PostgreSQL remains the strict transactional source of truth. A temporary Elasticsearch outage or ingestion delay never halts email delivery or queue processing.
-3. **Decoupled AI Layer (Fail-Open)**:
-   - *Trade-Off*: AI endpoints are completely stateless and isolated from BullMQ and PostgreSQL email entities.
-   - *Rationale*: LLM latency or OpenAI API outages must never jeopardize high-volume background email dispatching.
-4. **Single-Node Ethereal Testing**:
-   - *Shortcut*: The project uses Ethereal SMTP for testing real network roundtrips with message preview URLs. In multi-region production, this pool connects to AWS SES or SendGrid with identical pooled transporter semantics.
+## Environment
 
----
+For local development, keep the backend settings in `backend/.env`. The backend environment loader also checks the root `.env` as a fallback. Set only public browser configuration in `frontend/.env.local`. Next.js embeds `NEXT_PUBLIC_API_URL` when it builds the frontend. [Example environment](.env.example) · [Backend configuration](backend/src/config/env.ts)
 
-## 📋 Feature Checklist
+| Setting | Local value or purpose |
+| --- | --- |
+| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5432/mail_dispatch` for the local Compose database |
+| `REDIS_URL` | `redis://localhost:6379` for jobs, sender counters, and OAuth state |
+| `ELASTICSEARCH_URL` | `http://localhost:9200` for search |
+| `PORT` / `FRONTEND_URL` | `4000` / `http://localhost:3000` for the API listener, allowed browser origin, and login redirect |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:4000` in the frontend. Supply the origin without an `/api` suffix. |
+| `JWT_SECRET` / `NODE_ENV` | Use a private signing secret. Production mode enables secure session cookies and requires HTTPS for browser sign-in. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | Web-client credentials and the registered API callback from step 2 |
+| `WORKER_CONCURRENCY` | `5` simultaneous jobs per worker process by default |
+| `RECONCILE_STALE_MS` | `120000` by default. Worker startup uses this age to identify interrupted sends. |
+| `DEFAULT_MAX_EMAILS_PER_HOUR`, `DEFAULT_MIN_DELAY_MS` | The example declares `50` and `2000`. The seed sets its own values. Change the stored sender settings or campaign settings to affect scheduling. |
+| `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_REDIRECT_URI` | Optional quota alerts. Enable the `incoming-webhook` scope and register the API callback at `/api/slack/callback` on the origin used for Slack. |
+| `QUEUE_OPERATOR_EMAILS` | Comma-separated Google account email addresses allowed to open Engine View, Bull Board, and queue-wide operations. Leave blank to deny queue-wide access. |
 
-### Backend & Queue Architecture
-- [x] BullMQ v5 queue with delayed jobs (strictly zero cron libraries)
-- [x] Atomic token-bucket rate limiter via Redis Lua (`reserveSlotAndQuota.lua`)
-- [x] Rescheduling with `moveToDelayed()` and `DelayedError` upon hitting hourly limit
-- [x] Multi-sender round-robin distribution with per-sender delay and hourly limits
-- [x] Pooled Nodemailer transporters with Ethereal preview URLs
-- [x] Triple-layer idempotency guard (`jobId = email:{id}`, DB unique constraint, atomic state claim)
-- [x] Crash persistence with Redis AOF (`everysec`) and startup `bootReconciler`
-- [x] Google OAuth 2.0 with HTTP-only JWT session cookie (`reachinbox_token`)
-- [x] Slack OAuth v2 (`incoming-webhook`) with hourly Redis alert deduplication
-- [x] Bull Board monitoring UI mounted at `/admin/queues`
-- [x] Elasticsearch 8 instant multi-field search engine (`tookMs` telemetry)
-- [x] 1,000-email `kill -9` chaos test script (`npm run chaos`)
+## Architecture
 
-### Frontend UI & User Experience
-- [x] Next.js 15 App Router with Tailwind CSS and shadcn/ui components
-- [x] Unified Email Dashboard with Scheduled and Sent tabs
-- [x] Live Elasticsearch search bar with millisecond latency pill indicator
-- [x] Real-time Sender Quota progress bars with countdown timer to hourly reset
-- [x] Rich Email Detail view with Ethereal preview link, raw logs, and retry trigger
-- [x] Recipient chip input with drag-and-drop CSV parser and variable extraction
-- [x] Send Later popover with calendar picker and quick presets
-- [x] Dual-layer `SmartTextarea` with ghost autocomplete suggestion on `Tab`
-- [x] Pulsing Voice Compose button powered by Web Speech API
-- [x] Slack integration status and one-click disconnect button
+```text
+Next.js dashboard ──► Express API ──► PostgreSQL   campaigns, messages, attachments
+                           │              ▲
+                           ▼              │ claim and record outcome
+                     Redis / BullMQ ──► Worker ──► SMTP sender
+                     delays and quota      │
+                                           └──► Ethereal preview for test mail
+```
 
----
+The API and worker also update Elasticsearch asynchronously. Search can lag behind the message details stored in PostgreSQL.
 
-## 📄 License
+### Scheduling a campaign
 
-MIT © ReachInbox Candidate Submission
+1. The API normalizes and deduplicates recipient addresses, expands template fields such as `{{firstName}}`, and assigns the selected sender. When the API receives no sender ID, it distributes recipients across active senders in round-robin order.
+2. For each sender, the scheduler starts at the requested time or the current time, whichever is later. It spaces planned deliveries and moves overflow into the next hourly window. It commits the campaign, shared attachment bytes, and individual email rows in one PostgreSQL transaction.
+3. After commit, it enqueues delayed jobs in batches of 500 with the ID `email:<emailId>`. Jobs carry the email ID. At execution, the worker reads the current database schedule, reserves sender capacity, and conditionally claims a pending row as `SENDING`.
+4. The worker sends the latest message and attachments using a pooled Nodemailer connection. On success it saves `SENT`, the send timestamp, SMTP message ID, and any Ethereal preview URL. Ordinary processing errors have up to three attempts with exponential backoff starting at five seconds. [Scheduler](backend/src/services/scheduleService.ts) · [Queue](backend/src/queue/emailQueue.ts) · [Worker](backend/src/queue/emailWorker.ts)
+
+### Restart and recovery
+
+| Event | What happens |
+| --- | --- |
+| API or frontend restarts | Committed campaigns and message history remain in PostgreSQL. A running worker can continue consuming queued jobs. |
+| Worker is offline when a job becomes due | Redis retains the job. A worker processes it when available, subject to the sender’s current limits. |
+| Redis restarts with its volume intact | Redis reloads its append-only file. Compose uses `appendfsync everysec`, so a host crash can lose recent writes since the last flush. |
+| PostgreSQL commit succeeds but enqueue is interrupted | At worker startup, reconciliation finds `SCHEDULED` and `RATE_LIMITED` rows with missing job IDs and recreates their jobs using the stored timestamps. |
+| Worker stops during SMTP delivery | On startup, a `SENDING` row older than the stale threshold, or missing its start timestamp, is marked `FAILED`. A younger row can require a later reconciliation. Check the provider before retrying because SMTP may already have accepted the message. |
+
+Reconciliation runs at worker startup. It restores missing pending jobs from PostgreSQL. Losing Redis entirely also loses the current hourly counters and spacing pointers, which reconciliation does not reconstruct. Database claims reduce duplicate processing, but SMTP acceptance and the final database update are separate operations. [Startup reconciler](backend/src/queue/bootReconciler.ts) · [Local volume configuration](docker-compose.yml)
+
+### Rate limiting and concurrency
+
+The **hourly cap** is the lower of the campaign and sender limits. The **spacing interval** is the larger of their two delays. For example, a campaign requesting 100 emails/hour at one-second intervals still uses a sender’s 50/hour cap and two-second spacing setting.
+
+All workers share a Redis counter for each sender and fixed UTC hour, plus that sender’s next available slot. A Lua script checks and updates both atomically. If the next slot is in the future, the job waits. When the hour is full, the worker records `RATE_LIMITED` and delays the job until the next UTC hour plus up to five seconds of jitter. These deferrals preserve the ordinary retry budget. A worker that reserves quota but loses the database claim refunds the hourly count. [Reservation script](backend/src/rateLimiter/reserveSlotAndQuota.lua)
+
+`WORKER_CONCURRENCY=5` lets one worker process handle five jobs at once. Two such processes can handle ten in flight while sharing the same sender counters. More workers can serve more independent senders in parallel. A single sender remains subject to its quota and spacing rules.
+
+## Implemented features
+
+| Layer | Area | Available behavior |
+| --- | --- | --- |
+| Backend | Scheduler | Immediate and delayed campaigns, per-recipient personalization, sender selection, round-robin allocation, pending-message edits and rescheduling |
+| Backend | Persistence | Transactional campaign storage, shared attachment storage, per-email delivery history, durable Redis queue, startup reconciliation |
+| Backend | Rate limiting | Per-sender UTC-hour counters, minimum spacing, quota refunds on lost claims, optional Slack quota alerts |
+| Backend | Concurrency | Configurable BullMQ workers, conditional database claims, pooled SMTP connections, bounded retries |
+| Backend | API and operations | Google OAuth and HTTP-only session cookies, authenticated message and attachment access, Elasticsearch search, dependency health, queue telemetry and Bull Board |
+| Frontend | Login and dashboard | Google sign-in, session-aware dashboard, Scheduled and Sent tables, pagination, search, and message detail view |
+| Frontend | Compose | Sender picker, typed recipients, CSV/TXT import, rich-text formatting, attachments, send now or later, date/time picker and quick presets |
+| Frontend | Message actions | Star and delete, edit pending messages and their delivery times, inspect failed sends, retry and open Ethereal previews when available |
+| Frontend | Attachments and operations | Image, text, and PDF previews with download support. Engine View shows queue state and job details. |
+
+## Production release gates
+
+The production Compose file uses compiled API and worker entry points and binds the web services to the host loopback interface for the reverse proxy. Complete these checks before exposing a deployment.
+
+| Gate | Release check |
+| --- | --- |
+| Process startup | Apply schema migrations before starting the API and worker. Check `/health` and verify a test delivery to confirm the worker can load the bundled Lua files. |
+| Service addresses and schema | Provide `NEXT_PUBLIC_API_URL` at build time and register the public HTTPS OAuth callbacks. Verify the reverse proxy serves both the dashboard and API. |
+| Access control | Set `QUEUE_OPERATOR_EMAILS` and verify anonymous accounts and signed-in non-operators cannot access queue-wide operations through the deployed reverse proxy. |
+| Credentials and storage | Replace sample database and JWT secrets. Restrict access to database volumes and backups, which contain sender SMTP credentials, message bodies, and attachments. Keep Redis and Elasticsearch on a private network. Verify a backup restore. |
+| Delivery acceptance | Use Ethereal for staging. For real delivery, provision an active sender with your provider’s SMTP credentials and verified sender address. Check a scheduled send, attachment, and provider acceptance in the target environment. |
+| Recovery and capacity | Rehearse a worker restart with pending jobs, verify per-sender limits under concurrent load, and monitor queue age, worker failures, and SMTP errors alongside API health. |
+
+The assignment audit includes a reproducible integration and load suite. It starts against fresh test services, uses a local SMTP sink, and checks Redis persistence, shared sender quotas, and worker crash recovery. [Assignment readiness report](docs/ASSIGNMENT_READINESS.md)
+
+## License
+
+MIT
