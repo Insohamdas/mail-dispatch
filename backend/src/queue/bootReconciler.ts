@@ -1,3 +1,4 @@
+import { redisClient } from '../config/redis';
 import { prisma } from '../config/prisma';
 import { emailQueue, enqueueEmailJobs } from './emailQueue';
 
@@ -10,7 +11,6 @@ export interface ReconcilerReport {
 
 // Only inspect claims that already existed when this worker started.
 export async function checkInterruptedClaims(startedAt: Date, staleMs: number) {
-  const client = await emailQueue.client;
   const cutoff = Date.now() - staleMs;
   let interruptedMarkedFailed = 0;
   let needsFollowUp = false;
@@ -28,7 +28,7 @@ export async function checkInterruptedClaims(startedAt: Date, staleMs: number) {
     if (!claims.length) break;
     for (const claim of claims) {
       if ((claim.processingStartedAt?.getTime() ?? 0) > cutoff ||
-          await client.exists(emailQueue.toKey(`email:${claim.id}:lock`))) {
+          await redisClient.exists(emailQueue.toKey(`email:${claim.id}:lock`))) {
         needsFollowUp = true;
         continue;
       }
