@@ -12,6 +12,7 @@ const envSchema = z.object({
   DATABASE_URL: z.string().default('postgresql://postgres:postgres@localhost:5432/mail_dispatch'),
   REDIS_URL: z.string().default('redis://localhost:6379'),
   ELASTICSEARCH_URL: z.string().default('http://localhost:9200'),
+  ELASTICSEARCH_ENABLED: z.enum(['true', 'false']).default('true'),
   JWT_SECRET: z.string().default('dev-secret-change-me'),
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(5),
   QUEUE_OPERATOR_EMAILS: z.string().default(''),

@@ -22,12 +22,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         <link rel="alternate icon" href="/favicon.ico" />
       </head>
-      <body className="min-h-screen bg-white text-[#0d0d0d] antialiased">
+      <body className="min-h-screen bg-white text-[#0d0d0d] antialiased" suppressHydrationWarning>
         <Providers>
           {children}
           <Toaster position="bottom-right" richColors />

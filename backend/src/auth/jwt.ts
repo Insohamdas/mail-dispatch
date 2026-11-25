@@ -22,23 +22,25 @@ export function verifyAuthToken(token: string): AuthTokenPayload | null {
   }
 }
 
+function authCookieOptions() {
+  const crossSite = env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: crossSite,
+    sameSite: crossSite ? ('none' as const) : ('lax' as const),
+    path: '/',
+  };
+}
+
 export function setAuthCookie(res: Response, token: string): void {
   res.cookie(AUTH_COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    ...authCookieOptions(),
     maxAge: 7 * 24 * 60 * 60 * 1000,
-    path: '/',
   });
 }
 
 export function clearAuthCookie(res: Response): void {
-  const options = {
-    httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: 'lax' as const,
-    path: '/',
-  };
+  const options = authCookieOptions();
   res.clearCookie(AUTH_COOKIE_NAME, options);
   res.clearCookie(LEGACY_AUTH_COOKIE_NAME, options);
 }

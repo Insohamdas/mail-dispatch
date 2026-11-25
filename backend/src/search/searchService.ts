@@ -1,5 +1,6 @@
 import { errors } from '@elastic/elasticsearch';
 import { prisma } from '../config/prisma';
+import { env } from '../config/env';
 import { elasticsearchClient } from '../config/elasticsearch';
 
 export const EMAILS_INDEX = 'emails';
@@ -32,7 +33,12 @@ export interface SearchEmailsResult {
   tookMs: number;
 }
 
+function searchIsEnabled(): boolean {
+  return env.ELASTICSEARCH_ENABLED === 'true';
+}
+
 export async function ensureEmailsIndex(): Promise<void> {
+  if (!searchIsEnabled()) return;
   try {
     const exists = await elasticsearchClient.indices.exists({ index: EMAILS_INDEX });
     if (!exists) {
@@ -65,7 +71,7 @@ export async function ensureEmailsIndex(): Promise<void> {
 }
 
 export async function bulkIndexEmails(docs: EmailSearchDocument[]): Promise<void> {
-  if (!docs || docs.length === 0) return;
+  if (!searchIsEnabled() || !docs || docs.length === 0) return;
 
   const CHUNK_SIZE = 500;
   for (let i = 0; i < docs.length; i += CHUNK_SIZE) {
@@ -100,6 +106,7 @@ export async function updateEmailInIndex(
   fields: Partial<EmailSearchDocument>,
   refresh = false
 ): Promise<void> {
+  if (!searchIsEnabled()) return;
   try {
     const doc: Record<string, any> = { ...fields };
     if (doc.scheduledAt instanceof Date) {
@@ -143,6 +150,7 @@ export async function updateEmailInIndex(
 }
 
 export async function removeEmailFromIndex(id: string): Promise<void> {
+  if (!searchIsEnabled()) return;
   try {
     await elasticsearchClient.delete({ index: EMAILS_INDEX, id, refresh: true });
   } catch {}
@@ -151,6 +159,9 @@ export async function removeEmailFromIndex(id: string): Promise<void> {
 export async function searchEmails(params: SearchEmailsParams): Promise<SearchEmailsResult> {
   const startTime = Date.now();
   const { userId, q, status, page = 1, limit = 20 } = params;
+  if (!searchIsEnabled()) {
+    return { items: [], total: 0, tookMs: 0 };
+  }
 
   try {
     const filter: any[] = [{ term: { userId } }];

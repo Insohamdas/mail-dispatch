@@ -14,6 +14,7 @@ import { ensureEmailsIndex } from './search/searchService';
 
 const app = express();
 
+app.set('trust proxy', 1);
 app.use(
   cors({
     origin: [env.FRONTEND_URL, 'http://localhost:3000'],
@@ -39,18 +40,21 @@ app.get('/health', async (_req, res) => {
     redisOk = pong === 'PONG';
   } catch {}
 
-  try {
-    const esPing = await elasticsearchClient.ping();
-    esOk = esPing === true;
-  } catch {}
+  const searchEnabled = env.ELASTICSEARCH_ENABLED === 'true';
+  if (searchEnabled) {
+    try {
+      const esPing = await elasticsearchClient.ping();
+      esOk = esPing === true;
+    } catch {}
+  }
 
-  const isHealthy = pgOk && redisOk && esOk;
+  const isHealthy = pgOk && redisOk && (!searchEnabled || esOk);
   return res.status(isHealthy ? 200 : 503).json({
     status: isHealthy ? 'ok' : 'degraded',
     services: {
       postgres: pgOk ? 'healthy' : 'unhealthy',
       redis: redisOk ? 'healthy' : 'unhealthy',
-      elasticsearch: esOk ? 'healthy' : 'unhealthy',
+      elasticsearch: !searchEnabled ? 'disabled' : esOk ? 'healthy' : 'unhealthy',
     },
     timestamp: new Date().toISOString(),
   });
