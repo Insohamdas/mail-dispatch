@@ -88,9 +88,9 @@ log "Configuring UFW firewall rules..."
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow 22/tcp comment 'SSH'
-ufw allow 80/tcp comment 'HTTP (Caddy Let'\''s Encrypt)'
+ufw allow 80/tcp
 ufw allow 443/tcp comment 'HTTPS (Caddy)'
-echo "y" | ufw enable
+ufw --force enable
 success "Firewall enabled (Ports 22, 80, 443 open)."
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
