@@ -26,7 +26,8 @@ RUN npx prisma generate
 
 COPY --from=builder /app/dist ./dist
 COPY src/rateLimiter/*.lua ./dist/src/rateLimiter/
+COPY start.js ./start.js
 
 EXPOSE 5000
-CMD ["npm", "run", "start"]
+CMD ["node", "start.js"]
 
