@@ -169,3 +169,11 @@ The assignment audit includes a reproducible integration and load suite. It star
 ## License
 
 MIT
+
+### Google VM with an ngrok domain
+
+On the VM, use Docker Compose v2 and the checkout containing `deploy/ngrok-vm.sh`. For a fresh install, copy `deploy/ngrok.env.example` to `.env.production` with `install -m 600 deploy/ngrok.env.example .env.production`. For an existing production install, edit the existing file and preserve its database credentials, JWT secret, Compose project name and volumes.
+
+Set `NGROK_DOMAIN` to your assigned hostname without a scheme or path and store the agent token in `NGROK_AUTHTOKEN`. Fill in the database and OAuth settings. Generate a fresh signing secret for new installations with `openssl rand -hex 32`. Register `https://<NGROK_DOMAIN>/api/auth/google/callback` with Google and, if using Slack, `https://<NGROK_DOMAIN>/api/slack/callback` with Slack.
+
+Run `./deploy/ngrok-vm.sh`. It builds the apps for the public origin, migrates PostgreSQL, provisions any missing Ethereal senders, and starts the stack. The tunnel connects outbound from the VM. Verify `https://<NGROK_DOMAIN>/health`, then sign in at the same hostname and inspect Engine View. This setup uses the container gateway and does not require the host Caddy/firewall installation script.

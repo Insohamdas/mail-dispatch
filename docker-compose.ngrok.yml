@@ -1,0 +1,36 @@
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the production database password}
+  backend-api:
+    environment:
+      FRONTEND_URL: https://${NGROK_DOMAIN:?Set the assigned ngrok hostname}
+      GOOGLE_CALLBACK_URL: https://${NGROK_DOMAIN}/api/auth/google/callback
+      SLACK_REDIRECT_URI: https://${NGROK_DOMAIN}/api/slack/callback
+      JWT_SECRET: ${JWT_SECRET:?Set the production signing secret}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Set the Google OAuth client ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Set the Google OAuth client secret}
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: https://${NGROK_DOMAIN}
+    environment:
+      NEXT_PUBLIC_API_URL: https://${NGROK_DOMAIN}
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    volumes:
+      - ./deploy/Caddyfile.ngrok:/etc/caddy/Caddyfile:ro
+    depends_on:
+      backend-api:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+  ngrok:
+    image: ngrok/ngrok:latest
+    restart: unless-stopped
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?Set the ngrok agent token on the VM}
+    command: ["http", "http://gateway:8080", "--url", "https://${NGROK_DOMAIN}", "--inspect=false"]
+    depends_on:
+      - gateway
