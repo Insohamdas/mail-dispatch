@@ -88,7 +88,7 @@ For local development, keep the backend settings in `backend/.env`. The backend 
 | `WORKER_CONCURRENCY` | `5` simultaneous jobs per worker process by default |
 | `RECONCILE_STALE_MS` | `120000` by default. Worker startup uses this age to identify interrupted sends. |
 | `DEFAULT_MAX_EMAILS_PER_HOUR`, `DEFAULT_MIN_DELAY_MS` | The example declares `50` and `2000`. The seed sets its own values. Change the stored sender settings or campaign settings to affect scheduling. |
-| `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_REDIRECT_URI` | Optional quota alerts. Enable the `incoming-webhook` scope and register the API callback at `/api/slack/callback` on the origin used for Slack. |
+| `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_REDIRECT_URI` | Slack quota alerts. Enable Incoming Webhooks and register the API's HTTPS `/api/slack/callback` URL in Slack. Use the same API origin in `NEXT_PUBLIC_API_URL`. |
 | `QUEUE_OPERATOR_EMAILS` | Comma-separated Google account email addresses allowed to open Engine View, Bull Board, and queue-wide operations. Leave blank to deny queue-wide access. |
 
 ## Architecture
@@ -119,7 +119,7 @@ The API and worker also update Elasticsearch asynchronously. Search can lag behi
 | Worker is offline when a job becomes due | Redis retains the job. A worker processes it when available, subject to the sender’s current limits. |
 | Redis restarts with its volume intact | Redis reloads its append-only file. Compose uses `appendfsync everysec`, so a host crash can lose recent writes since the last flush. |
 | PostgreSQL commit succeeds but enqueue is interrupted | At worker startup, reconciliation finds `SCHEDULED` and `RATE_LIMITED` rows with missing job IDs and recreates their jobs using the stored timestamps. |
-| Worker stops during SMTP delivery | On startup, a `SENDING` row older than the stale threshold, or missing its start timestamp, is marked `FAILED`. A younger row can require a later reconciliation. Check the provider before retrying because SMTP may already have accepted the message. |
+| Worker stops during SMTP delivery | The worker checks pre-existing `SENDING` rows for stale or missing claim timestamps and checks whether another worker holds the job lock. A quick restart schedules follow-up checks for pre-existing claims. Only an expired claim without a BullMQ lock can be marked failed. Check the provider before retrying because SMTP may already have accepted the message. |
 
 Reconciliation runs at worker startup. It restores missing pending jobs from PostgreSQL. Losing Redis entirely also loses the current hourly counters and spacing pointers, which reconciliation does not reconstruct. Database claims reduce duplicate processing, but SMTP acceptance and the final database update are separate operations. [Startup reconciler](backend/src/queue/bootReconciler.ts) · [Local volume configuration](docker-compose.yml)
 
@@ -130,6 +130,12 @@ The **hourly cap** is the lower of the campaign and sender limits. The **spacing
 All workers share a Redis counter for each sender and fixed UTC hour, plus that sender’s next available slot. A Lua script checks and updates both atomically. If the next slot is in the future, the job waits. When the hour is full, the worker records `RATE_LIMITED` and delays the job until the next UTC hour plus up to five seconds of jitter. These deferrals preserve the ordinary retry budget. A worker that reserves quota but loses the database claim refunds the hourly count. [Reservation script](backend/src/rateLimiter/reserveSlotAndQuota.lua)
 
 `WORKER_CONCURRENCY=5` lets one worker process handle five jobs at once. Two such processes can handle ten in flight while sharing the same sender counters. More workers can serve more independent senders in parallel. A single sender remains subject to its quota and spacing rules.
+
+### Slack quota alerts
+
+In the dashboard sidebar, select **Connect Slack**, choose a channel, and authorize the app. Mail Dispatch posts to that channel when a job for your account takes the sender's final hourly slot or is deferred because the sender has already reached its cap. Alerts are deduplicated per connection, sender, and UTC hour. Use the disconnect button beside the channel to stop alerts. Reconnecting lets you choose a new channel immediately. [Slack incoming webhook setup](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)
+
+For a live demo, use a connected test Slack channel and a fresh test sender with an hourly limit of one. Schedule one email through that sender with a campaign limit of at least one. Once the worker claims the email, check Slack for **Sender Hourly Limit Reached**. The alert includes the sender, hourly cap, and reset time.
 
 ## Implemented features
 

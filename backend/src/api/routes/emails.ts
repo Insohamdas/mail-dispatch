@@ -193,6 +193,28 @@ emailsRouter.get('/', async (req: Request, res: Response, next: NextFunction) =>
   }
 });
 
+emailsRouter.get('/engine', async (req, res, next) => {
+  try {
+    const page = z.coerce.number().int().min(1).max(10000000).default(1).parse(req.query.page);
+    const where = { campaign: { userId: (req as any).user.id as string } };
+    const limit = 20;
+    const [emails, total] = await prisma.$transaction([
+      prisma.email.findMany({
+        where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit, take: limit,
+        select: { id: true, recipient: true, subject: true, scheduledAt: true, sentAt: true, status: true, errorMessage: true },
+      }),
+      prisma.email.count({ where }),
+    ]);
+    const jobs = await Promise.all(emails.map(async (email) => ({
+      ...email, queueState: await emailQueue.getJobState(`email:${email.id}`),
+    })));
+    res.json({ jobs, totalPages: Math.ceil(total / limit) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 emailsRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = (req as any).user.id;

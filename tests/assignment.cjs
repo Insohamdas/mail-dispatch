@@ -157,7 +157,7 @@ const counts = async (id) => Object.fromEntries((await prisma.email.groupBy({by:
   console.log('PASS 16 concurrent idempotent requests created one campaign; ownership, attachment bytes, search, edit time, star, delete');
   await stop(app);
   await sleep(1200);
-  execFileSync('docker', ['compose', '-f', resolve('../tests/assignment.compose.yml'), '-p', 'mail-dispatch-audit', 'restart', 'redis'], { stdio: 'inherit' });
+  execFileSync('docker', ['compose', '-f', resolve('../tests/assignment.compose.yml'), '-p', process.env.ASSIGNMENT_PROJECT || 'mail-dispatch-audit', 'restart', 'redis'], { stdio: 'inherit' });
   await wait(async () => (await emailQueue.getJob('email:'+email.id))?.isDelayed());
   app=start('src/index.ts','api-restarted');
   await wait(async () => { try { return (await api('/health')).status===200; } catch {} });
@@ -215,13 +215,15 @@ const counts = async (id) => Object.fromEntries((await prisma.email.groupBy({by:
   const crashing=start('src/worker.ts','crashing');
   await wait(async()=>receipts.filter(r=>r.to.includes('crash')).length>=16);
   await stop(crashing,'SIGKILL');
-  await sleep(1600);
+  const interrupted = await prisma.email.count({where:{campaignId:recovery.campaignId,status:"SENDING"}});
+  assert.ok(interrupted > 0, "Crash must interrupt an in-flight delivery");
   sinkLag=0;
   const recovered=start('src/worker.ts','recovered');
   await wait(async()=> {
     const state=await counts(recovery.campaignId);
     return (state.SENT||0)+(state.FAILED||0)===160;
   });
+  assert.ok((await counts(recovery.campaignId)).FAILED >= interrupted);
   const cap=receipts.filter(r=>r.to.includes('crash'));
   const duplicates=cap.length-new Set(cap.map(r=>r.to)).size;
   assert.equal(duplicates,0);

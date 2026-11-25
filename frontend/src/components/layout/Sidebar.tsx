@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { Clock, Send } from 'lucide-react';
 import { UserMenu } from './UserMenu';
+import { SlackConnectBtn } from './SlackConnectBtn';
 import { SenderQuotaBars } from '../widgets/SenderQuotaBars';
 import { User, SlackStatus } from '../../types';
 
@@ -38,8 +39,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isSentActive = (activeView === 'list' || !activeView) && activeTab === 'sent';
 
   return (
-    <aside className="w-64 border-r border-zinc-200/80 bg-white flex flex-col justify-between p-4 shrink-0 h-screen sticky top-0 overflow-y-auto">
-      <div className="space-y-4">
+    <aside className="w-64 border-r border-zinc-200/80 bg-white flex flex-col p-4 shrink-0 h-screen sticky top-0 overflow-y-auto">
+      <div className="shrink-0 space-y-4">
         <div className="flex items-center justify-start px-0 pt-1 pb-1">
           <Link href="/dashboard" className="inline-block">
             <img
@@ -129,6 +130,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <SenderQuotaBars />
         </div>
       </div>
+
+      {user && slackStatus && (
+        <div className="mt-auto shrink-0 pt-4">
+          <SlackConnectBtn status={slackStatus} onRefresh={onRefreshSlack} />
+        </div>
+      )}
     </aside>
   );
 };

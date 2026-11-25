@@ -42,11 +42,19 @@ function DashboardContent() {
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!slackParam) return;
+
     if (slackParam === 'connected') {
       toast.success('Slack workspace connected successfully! Rate-limit alerts active.');
-    } else if (slackParam === 'error') {
+    } else if (slackParam === 'unconfigured') {
+      toast.error('Set up Slack OAuth credentials to connect a workspace.');
+    } else {
       toast.error('Slack OAuth connection was cancelled or encountered an error.');
     }
+
+    const url = new URL(window.location.href);
+    url.searchParams.delete('slack');
+    window.history.replaceState(null, '', url);
   }, [slackParam]);
 
   useEffect(() => {
@@ -243,7 +251,7 @@ function DashboardContent() {
         />
 
         <main className="flex-1 flex flex-col min-w-0 bg-[#fafafa]">
-          <QueueTelemetryView onBack={() => setView('list')} />
+          <QueueTelemetryView />
         </main>
       </div>
     );

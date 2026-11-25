@@ -8,7 +8,6 @@ export interface RateLimitAlertParams {
   hourWindow: string;
   hourlyLimit: number;
   nextHourIso: string;
-  rescheduledCount?: number;
 }
 
 export interface RateLimitAlertResult {
@@ -26,26 +25,29 @@ export async function notifyRateLimitHit(
     hourWindow,
     hourlyLimit,
     nextHourIso,
-    rescheduledCount = 1,
   } = params;
 
+  let acquiredKey: string | undefined;
   try {
     const integration = await prisma.slackIntegration.findUnique({
       where: { userId },
+      select: { id: true, connectedAt: true, webhookUrl: true },
     });
 
     if (!integration || !integration.webhookUrl) {
       return { sent: false, reason: 'not_connected' };
     }
 
-    const lockKey = `slack_alert:${senderId}:${hourWindow}`;
+    const lockKey = `slack_alert:${integration.id}:${integration.connectedAt.getTime()}:${senderId}:${hourWindow}`;
     const acquired = await redisClient.set(lockKey, '1', 'EX', 3600, 'NX');
 
     if (!acquired) {
       return { sent: false, reason: 'deduplicated' };
     }
+    acquiredKey = lockKey;
 
     const payload = {
+      text: 'Sender hourly limit reached',
       blocks: [
         {
           type: 'header',
@@ -59,8 +61,8 @@ export async function notifyRateLimitHit(
           type: 'section',
           fields: [
             {
-              type: 'mrkdwn',
-              text: `*Sender:*\n\`${senderEmail}\``,
+              type: 'plain_text',
+              text: `Sender\n${senderEmail}`,
             },
             {
               type: 'mrkdwn',
@@ -76,15 +78,6 @@ export async function notifyRateLimitHit(
             },
           ],
         },
-        {
-          type: 'context',
-          elements: [
-            {
-              type: 'mrkdwn',
-              text: `Automatic rate-limit protection active. ${rescheduledCount} remaining job(s) safely rolled over to the next hour window.`,
-            },
-          ],
-        },
       ],
     };
 
@@ -93,6 +86,7 @@ export async function notifyRateLimitHit(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(5000),
+      redirect: 'error',
     });
 
     if (!response.ok) {
@@ -102,10 +96,9 @@ export async function notifyRateLimitHit(
     }
 
     return { sent: true, reason: 'ok' };
-  } catch (err: any) {
-    const lockKey = `slack_alert:${senderId}:${hourWindow}`;
-    await redisClient.del(lockKey).catch(() => {});
-    console.warn(`Slack alert error for sender ${senderEmail}: ${err.message}`);
+  } catch {
+    if (acquiredKey) await redisClient.del(acquiredKey).catch(() => {});
+    console.warn(`Slack alert failed for sender ${senderId}`);
     return { sent: false, reason: 'failed' };
   }
 }

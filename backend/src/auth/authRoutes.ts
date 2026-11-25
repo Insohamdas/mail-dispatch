@@ -4,7 +4,7 @@ import { env } from '../config/env';
 import { redisClient } from '../config/redis';
 import { prisma } from '../config/prisma';
 import { signAuthToken, setAuthCookie, clearAuthCookie } from './jwt';
-import { requireAuth } from './authMiddleware';
+import { requireAuth, isQueueOperator } from './authMiddleware';
 
 export const authRoutes = Router();
 
@@ -102,6 +102,7 @@ authRoutes.get('/me', requireAuth, (req: Request, res: Response) => {
       email: user.email,
       name: user.name,
       avatarUrl: user.avatarUrl,
+      isQueueOperator: isQueueOperator(user.email),
     },
   });
 });

@@ -59,9 +59,6 @@ export const emailWorker = new Worker<EmailJobData>(
       return defer(Math.max(Date.now(), current.getTime()), current);
     };
 
-    const hourWindow = getHourWindow();
-    const nextHourStartMs = getNextHourStartMs();
-
     const effectiveLimit = Math.min(email.sender.hourlyLimit, email.campaign.hourlyLimit);
     const effectiveDelay = Math.max(email.sender.minDelayMs, email.campaign.delayBetweenMs);
 
@@ -71,8 +68,21 @@ export const emailWorker = new Worker<EmailJobData>(
         return await defer(email.scheduledAt.getTime(), email.scheduledAt);
       }
 
+      const nowMs = Date.now();
+      const reservationDate = new Date(nowMs);
+      const hourWindow = getHourWindow(reservationDate);
+      const nextHourStartMs = getNextHourStartMs(reservationDate);
+      const notifySenderLimit = () => notifyRateLimitHit({
+        userId: email.campaign.userId,
+        senderEmail: email.sender.email,
+        senderId: email.senderId,
+        hourWindow,
+        hourlyLimit: email.sender.hourlyLimit,
+        nextHourIso: new Date(nextHourStartMs).toISOString(),
+      });
       const reservation = await reserveSlotAndQuota({
         senderId: email.senderId,
+        nowMs,
         hourlyLimit: effectiveLimit,
         minDelayMs: effectiveDelay,
       });
@@ -95,14 +105,7 @@ export const emailWorker = new Worker<EmailJobData>(
           scheduledAt: new Date(targetTs),
         }).catch(() => {});
 
-        await notifyRateLimitHit({
-          userId: email.campaign.userId,
-          senderEmail: email.sender.email,
-          senderId: email.sender.id,
-          hourWindow,
-          hourlyLimit: effectiveLimit,
-          nextHourIso: new Date(nextHourStartMs).toISOString(),
-        }).catch(() => {});
+        if (reservation.count >= email.sender.hourlyLimit) await notifySenderLimit();
 
         return await defer(targetTs, new Date(targetTs));
       }
@@ -129,6 +132,8 @@ export const emailWorker = new Worker<EmailJobData>(
         await refundQuota(email.sender.id, hourWindow);
         return await deferIfPending();
       }
+
+      if (reservation.count === email.sender.hourlyLimit) await notifySenderLimit();
 
       const [message, attachments] = await Promise.all([
         prisma.email.findUniqueOrThrow({

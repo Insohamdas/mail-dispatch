@@ -40,7 +40,7 @@ export default function QueuePage() {
       />
 
       <main className="flex-1 flex flex-col min-w-0 bg-[#fafafa]">
-        <QueueTelemetryView onBack={() => router.push('/dashboard')} />
+        <QueueTelemetryView />
       </main>
     </div>
   );

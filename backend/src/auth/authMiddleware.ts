@@ -47,9 +47,13 @@ const queueOperators = new Set(
   env.QUEUE_OPERATOR_EMAILS.split(',').map((email) => email.trim().toLowerCase()).filter(Boolean)
 );
 
+export function isQueueOperator(email: string) {
+  return queueOperators.has(email.toLowerCase());
+}
+
 export function requireQueueOperator(req: Request, res: Response, next: NextFunction) {
   const user = req.user as { email?: string } | undefined;
-  if (!user?.email || !queueOperators.has(user.email.toLowerCase())) {
+  if (!user?.email || !isQueueOperator(user.email)) {
     return res.status(403).json({ error: 'Queue operator access is required' });
   }
   return next();

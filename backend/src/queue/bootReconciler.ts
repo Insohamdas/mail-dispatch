@@ -1,35 +1,50 @@
 import { prisma } from '../config/prisma';
 import { emailQueue, enqueueEmailJobs } from './emailQueue';
 
+export const lastRecoveryKey = 'mail-dispatch:worker:last-recovery';
+
 export interface ReconcilerReport {
   interruptedMarkedFailed: number;
   recoveredScheduled: number;
 }
 
-export async function reconcileOnBoot(): Promise<ReconcilerReport> {
-  const staleMs = Number(process.env.RECONCILE_STALE_MS || 2 * 60 * 1000);
-  const interruptedResult = await prisma.email.updateMany({
-    where: {
-      status: 'SENDING',
-      OR: [
-        {
-          processingStartedAt: {
-            lt: new Date(Date.now() - staleMs),
-          },
-        },
-        {
-          processingStartedAt: null,
-        },
-      ],
-    },
-    data: {
-      status: 'FAILED',
-      errorMessage: 'Delivery outcome unknown after worker restart. Check the provider before retrying.',
-    },
-  });
+// Only inspect claims that already existed when this worker started.
+export async function checkInterruptedClaims(startedAt: Date, staleMs: number) {
+  const client = await emailQueue.client;
+  const cutoff = Date.now() - staleMs;
+  let interruptedMarkedFailed = 0;
+  let needsFollowUp = false;
+  let cursor: string | undefined;
+  while (true) {
+    const claims = await prisma.email.findMany({
+      where: {
+        status: 'SENDING',
+        OR: [{ processingStartedAt: { lte: startedAt } }, { processingStartedAt: null }],
+        ...(cursor ? { id: { gt: cursor } } : {}),
+      },
+      select: { id: true, processingStartedAt: true },
+      orderBy: { id: 'asc' }, take: 250,
+    });
+    if (!claims.length) break;
+    for (const claim of claims) {
+      if ((claim.processingStartedAt?.getTime() ?? 0) > cutoff ||
+          await client.exists(emailQueue.toKey(`email:${claim.id}:lock`))) {
+        needsFollowUp = true;
+        continue;
+      }
+      const result = await prisma.email.updateMany({
+        where: { ...claim, status: 'SENDING' },
+        data: { status: 'FAILED', errorMessage: 'Delivery outcome unknown after worker restart. Check the provider before retrying.' },
+      });
+      interruptedMarkedFailed += result.count;
+    }
+    cursor = claims.at(-1)?.id;
+  }
+  return { interruptedMarkedFailed, needsFollowUp };
+}
 
-  const interruptedMarkedFailed = interruptedResult.count;
-
+export async function reconcileOnBoot(startedAt = new Date(), staleMs = 120000) {
+  const { interruptedMarkedFailed, needsFollowUp } = await checkInterruptedClaims(startedAt, staleMs);
   let recoveredScheduled = 0;
   let cursor: string | undefined;
 
@@ -59,7 +74,7 @@ export async function reconcileOnBoot(): Promise<ReconcilerReport> {
     cursor = pendingEmails.at(-1)?.id;
   }
 
-  return { interruptedMarkedFailed, recoveredScheduled };
+  return { interruptedMarkedFailed, recoveredScheduled, needsFollowUp };
 }
 
 export const bootReconciler = reconcileOnBoot;

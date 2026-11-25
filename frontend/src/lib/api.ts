@@ -219,3 +219,9 @@ export async function retryAllQueueJobs(): Promise<{ success: boolean; retriedCo
     method: 'POST',
   });
 }
+
+export async function getEngineHealth() {
+  const response = await fetch(`${API_URL}/health`, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+  if (!response.ok && response.status !== 503) throw new Error('Health check unavailable');
+  return await response.json() as { services: Record<string, string> };
+}

@@ -1,3 +1,4 @@
+import { engineStatus } from './engineStatus';
 import { Router } from 'express';
 import { emailsRouter } from './emails';
 import { sendersRouter } from './senders';
@@ -10,6 +11,7 @@ export const apiRouter = Router();
 
 apiRouter.use('/emails', requireAuth, emailsRouter);
 apiRouter.use('/senders', requireAuth, sendersRouter);
+apiRouter.get('/engine/status', requireAuth, engineStatus);
 apiRouter.use('/queue', requireAuth, requireQueueOperator, queueRouter);
 apiRouter.use('/auth', authRoutes);
 apiRouter.use('/slack', slackRoutes);

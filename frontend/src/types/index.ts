@@ -1,6 +1,7 @@
 export type EmailStatus = 'SCHEDULED' | 'RATE_LIMITED' | 'SENDING' | 'SENT' | 'FAILED';
 
 export interface User {
+  isQueueOperator?: boolean;
   id: string;
   email: string;
   name: string;
@@ -97,6 +98,7 @@ export interface SenderQuota {
 }
 
 export interface SlackStatus {
+  localWebhookSetup?: boolean;
   connected: boolean;
   teamName?: string;
   channelName?: string;

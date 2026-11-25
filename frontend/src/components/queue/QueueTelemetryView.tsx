@@ -1,5 +1,6 @@
 'use client';
 
+import { EngineStatus } from './EngineStatus';
 import React, { useState } from 'react';
 import {
   Activity,
@@ -19,7 +20,6 @@ import {
   X,
   Server,
   Zap,
-  ArrowLeft,
   Search,
 } from 'lucide-react';
 import {
@@ -33,6 +33,8 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
 import { QueueJobItem } from '../../lib/api';
+import { useUser } from '../../hooks/useDashboardData';
+import { PersonalEngineView } from './PersonalEngineView';
 import { toast } from 'sonner';
 
 const queueMetrics = [
@@ -90,11 +92,16 @@ const queueTabs = [
 
 type QueueTab = (typeof queueTabs)[number]['id'];
 
-export interface QueueTelemetryViewProps {
-  onBack?: () => void;
-}
+export const QueueTelemetryView: React.FC = () => {
+  const { data: user, isLoading } = useUser();
+  if (isLoading) return <p className="p-8">Loading Engine View…</p>;
+  if (!user) return <p className="p-8">Sign in to view your jobs.</p>;
+  return user.isQueueOperator
+    ? <OperatorEngineView />
+    : <PersonalEngineView key={user.id} userId={user.id} />;
+};
 
-export const QueueTelemetryView: React.FC<QueueTelemetryViewProps> = ({ onBack }) => {
+const OperatorEngineView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<QueueTab>('all');
   const [page, setPage] = useState<number>(1);
   const [isLive, setIsLive] = useState<boolean>(true);
@@ -106,6 +113,7 @@ export const QueueTelemetryView: React.FC<QueueTelemetryViewProps> = ({ onBack }
   const jobsQuery = useQueueJobs(activeTab, page, 20, isLive ? 3000 : false);
   const retryMutation = useRetryQueueJob();
   const retryAllMutation = useRetryAllQueueJobs();
+  const telemetryError = statsQuery.error ?? jobsQuery.error;
 
   const counts = statsQuery.data?.counts || {
     active: 0,
@@ -199,16 +207,6 @@ export const QueueTelemetryView: React.FC<QueueTelemetryViewProps> = ({ onBack }
       <div className="bg-white border-b border-zinc-200/80 px-8 py-5 sticky top-0 z-30 shadow-2xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            {onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                className="p-1.5 rounded-xl border border-zinc-200 hover:bg-zinc-100 text-zinc-600 transition-colors cursor-pointer mr-0.5"
-                title="Back to Emails"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-            )}
             <h1 className="text-base font-semibold text-zinc-900">Engine View</h1>
           </div>
 
@@ -234,10 +232,9 @@ export const QueueTelemetryView: React.FC<QueueTelemetryViewProps> = ({ onBack }
             </button>
 
             <button
-              onClick={() => {
-                statsQuery.refetch();
-                jobsQuery.refetch();
-                toast.info('Telemetry refreshed');
+              onClick={async () => {
+                const results = await Promise.all([statsQuery.refetch(), jobsQuery.refetch()]);
+                if (results.every((result) => result.isSuccess)) toast.success('Telemetry refreshed');
               }}
               className="p-2 rounded-xl text-zinc-500 border border-zinc-200 bg-white hover:text-zinc-900 hover:bg-zinc-50 transition-all cursor-pointer shadow-2xs"
               title="Refresh Telemetry"
@@ -245,7 +242,7 @@ export const QueueTelemetryView: React.FC<QueueTelemetryViewProps> = ({ onBack }
               <RotateCw className={`h-3.5 w-3.5 ${jobsQuery.isFetching ? 'animate-spin text-zinc-900' : ''}`} strokeWidth={1.75} />
             </button>
 
-            {counts.failed > 0 && (
+            {!telemetryError && counts.failed > 0 && (
               <Button
                 variant="outline"
                 size="sm"
@@ -261,6 +258,13 @@ export const QueueTelemetryView: React.FC<QueueTelemetryViewProps> = ({ onBack }
         </div>
       </div>
 
+      <div className="px-8 pt-6"><EngineStatus live={isLive} showCounts={false} /></div>
+      {telemetryError ? (
+        <div role="alert" className="m-8 rounded-xl border bg-white p-5 text-sm">
+          <p className="font-semibold">Queue data unavailable</p>
+          <p className="mt-1 text-zinc-600">{telemetryError.message}</p>
+        </div>
+      ) : (
       <div className="p-8 max-w-7xl mx-auto w-full space-y-6">
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
           {queueMetrics.map(({ id, label, description, icon: Icon, labelColor, iconStyle }) => (
@@ -495,7 +499,8 @@ export const QueueTelemetryView: React.FC<QueueTelemetryViewProps> = ({ onBack }
         </Card>
       </div>
 
-      {selectedJob && (
+      )}
+      {!telemetryError && selectedJob && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
           <div
             className="bg-white rounded-2xl border border-zinc-200 shadow-2xl max-w-lg w-full p-6 space-y-4 max-h-[85vh] overflow-y-auto"
