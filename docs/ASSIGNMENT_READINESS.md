@@ -30,4 +30,6 @@ docker compose -p "$ASSIGNMENT_PROJECT" -f tests/assignment.compose.yml down
 
 ## Demo with Ethereal
 
-Sign in, select an Ethereal sender, and schedule one message two minutes ahead. Open Engine View and note its scheduled time and delayed queue state. Stop the worker, restart it with `npm run worker` in the backend directory, and refresh Engine View. After delivery, compare the original time with the sent time and open the Ethereal preview from the message detail page. The forced-termination suite above separately exercises interruption during SMTP.
+Verified on November 25, 2026 with a fresh Ethereal sender in the isolated stack: the message was delayed until 20:29:10 IST, the worker restarted before it was due, and delivery was recorded at 20:29:14 IST. The Ethereal preview returned HTTP 200 and contained the expected subject, “Worker restart verification”.
+
+To repeat the demo, sign in, select an Ethereal sender, and schedule one message two minutes ahead. Open Engine View and note its scheduled time and delayed queue state. Stop the worker, restart it with `npm run worker` in the backend directory, and refresh Engine View. After delivery, compare the original time with the sent time and open the Ethereal preview from the message detail page. The forced-termination suite above separately exercises interruption during SMTP.
