@@ -58,7 +58,7 @@ export function EngineStatus({ live = true, showCounts = true }: { live?: boolea
           </div>)}
       </dl>}
       {workers === 0 && <p className="px-5 py-2 text-sm">Queued jobs wait until a worker reconnects.</p>}
-      {snapshot && <details className="border-t border-zinc-100 px-5 py-3 text-xs text-zinc-600">
+      {snapshot?.recovery && <details className="border-t border-zinc-100 px-5 py-3 text-xs text-zinc-600">
         <summary className="cursor-pointer font-medium">Last worker recovery check</summary>
         <p className="mt-2">{snapshot.recovery
           ? `${new Date(snapshot.recovery.checkedAt).toLocaleString()} · ${snapshot.recovery.recoveredScheduled} scheduled jobs restored · ${snapshot.recovery.interruptedMarkedFailed} interrupted deliveries marked failed`

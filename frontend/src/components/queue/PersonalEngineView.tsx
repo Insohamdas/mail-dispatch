@@ -20,7 +20,7 @@ export function PersonalEngineView({ userId }: { userId: string }) {
   const [page, setPage] = useState(1);
   const query = useQuery({
     queryKey: ['personal-engine', userId, page],
-    queryFn: () => fetchApi<{ jobs: EngineJob[]; totalPages: number }>(`/api/emails/engine?page=${page}`),
+    queryFn: () => fetchApi<{ jobs: EngineJob[]; counts: Record<string, number>; totalPages: number }>(`/api/emails/engine?page=${page}`),
     refetchInterval: 3000,
   });
 
@@ -29,7 +29,15 @@ export function PersonalEngineView({ userId }: { userId: string }) {
       <header className="flex items-center gap-4">
         <h1 className="font-semibold">Engine View</h1>
       </header>
-      <EngineStatus />
+      <EngineStatus showCounts={false} />
+      {query.isSuccess && <dl aria-label="Your email totals" className="grid grid-cols-2 gap-4 rounded-xl border bg-white p-5 sm:grid-cols-5">
+        {Object.entries({ SCHEDULED: 'Scheduled', RATE_LIMITED: 'Rate limited', SENDING: 'Sending', SENT: 'Sent', FAILED: 'Failed' }).map(([status, label]) => (
+          <div key={status}>
+            <dt className="text-sm text-zinc-500">{label}</dt>
+            <dd className="mt-1 text-xl font-medium tabular-nums">{query.data.counts ? (query.data.counts[status] ?? 0) : '—'}</dd>
+          </div>
+        ))}
+      </dl>}
       <h2 className="text-sm font-medium">Your email jobs</h2>
       {query.isError ? <p role="alert">{query.error.message}</p>
         : query.isPending ? <p>Loading jobs…</p>

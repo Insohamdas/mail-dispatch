@@ -22,12 +22,14 @@ const presets = [
 const buttonFocusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700';
 
 export interface SendLaterPopoverProps {
+  scheduledTime?: Date;
   onChange: (d: Date) => void;
   onClose: () => void;
   onSendNow?: () => void;
 }
 
 export const SendLaterPopover: React.FC<SendLaterPopoverProps> = ({
+  scheduledTime,
   onChange,
   onClose,
   onSendNow,
@@ -35,7 +37,7 @@ export const SendLaterPopover: React.FC<SendLaterPopoverProps> = ({
   const popoverRef = useRef<HTMLDivElement>(null);
   const dateInputId = useId();
 
-  const [draftDate, setDraftDate] = useState(() => new Date(Date.now() + 10 * 60_000));
+  const [draftDate, setDraftDate] = useState(() => scheduledTime ?? new Date(Date.now() + 10 * 60_000));
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {

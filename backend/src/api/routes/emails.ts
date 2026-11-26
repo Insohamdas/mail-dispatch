@@ -198,18 +198,20 @@ emailsRouter.get('/engine', async (req, res, next) => {
     const page = z.coerce.number().int().min(1).max(10000000).default(1).parse(req.query.page);
     const where = { campaign: { userId: (req as any).user.id as string } };
     const limit = 20;
-    const [emails, total] = await prisma.$transaction([
+    const countQuery = prisma.email.groupBy({ by: ['status'], orderBy: { status: 'asc' }, where, _count: { _all: true } });
+    const [emails, counts] = await prisma.$transaction([
       prisma.email.findMany({
         where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit, take: limit,
         select: { id: true, recipient: true, subject: true, scheduledAt: true, sentAt: true, status: true, errorMessage: true },
       }),
-      prisma.email.count({ where }),
+      countQuery,
     ]);
     const jobs = await Promise.all(emails.map(async (email) => ({
       ...email, queueState: await emailQueue.getJobState(`email:${email.id}`),
     })));
-    res.json({ jobs, totalPages: Math.ceil(total / limit) });
+    const total = counts.reduce((sum, row) => sum + row._count._all, 0);
+    res.set('Cache-Control', 'no-store').json({ jobs, counts: Object.fromEntries(counts.map(row => [row.status, row._count._all])), totalPages: Math.ceil(total / limit) });
   } catch (err) {
     next(err);
   }
@@ -337,7 +339,9 @@ emailsRouter.delete('/:id', async (req: Request, res: Response, next: NextFuncti
         : res.status(404).json({ error: 'Email not found' });
     }
 
-    emailQueue.remove(`email:${req.params.id}`).catch(() => {});
+    await emailQueue.remove(`email:${req.params.id}`).catch(error => {
+      console.warn('Could not remove deleted email job', req.params.id, error);
+    });
     await removeEmailFromIndex(req.params.id);
     return res.json({ success: true });
   } catch (err) {

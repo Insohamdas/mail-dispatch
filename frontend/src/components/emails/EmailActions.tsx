@@ -110,6 +110,10 @@ export function EmailActions({ email, onDeleted }: { email: EmailItem; onDeleted
   function refreshEmails() {
     return Promise.all([
       queryClient.invalidateQueries({ queryKey: ['emails'] }),
+      queryClient.invalidateQueries({ queryKey: ['personal-engine'] }),
+      queryClient.invalidateQueries({ queryKey: ['engine-status'] }),
+      queryClient.invalidateQueries({ queryKey: ['queue-jobs'] }),
+      queryClient.invalidateQueries({ queryKey: ['queue-stats'] }),
       queryClient.invalidateQueries({ queryKey: ['emails-search'] }),
       queryClient.invalidateQueries({ queryKey: ['email-detail', email.id] }),
     ]);

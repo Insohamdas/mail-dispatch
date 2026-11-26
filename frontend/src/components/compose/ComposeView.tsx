@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Check, ChevronDown, Clock3, Paperclip, X } from 'lucide-react';
 import { RecipientChips } from './RecipientChips';
+import { formatScheduleTime } from '../../lib/utils';
 import { SendLaterPopover } from './SendLaterPopover';
 import { ReplyEditor, type ReplyBody } from './ReplyEditor';
 import { AttachmentPreview } from '../attachments/AttachmentPreview';
@@ -85,6 +86,10 @@ export const ComposeView: React.FC<ComposeViewProps> = ({ onBack, onScheduledSuc
   };
 
   const handleSend = async (immediate = false) => {
+    if (!activeSender) {
+      toast.error('Select an active sender before scheduling.');
+      return;
+    }
     if (recipients.length === 0) {
       toast.error('Please add at least one recipient.');
       return;
@@ -95,6 +100,11 @@ export const ComposeView: React.FC<ComposeViewProps> = ({ onBack, onScheduledSuc
     }
     if (!replyBody.text.trim()) {
       toast.error('Email body is required.');
+      return;
+    }
+
+    if (!immediate && isScheduledLater && scheduledTime.getTime() <= Date.now()) {
+      toast.error('Choose a future date and time.');
       return;
     }
 
@@ -112,6 +122,7 @@ export const ComposeView: React.FC<ComposeViewProps> = ({ onBack, onScheduledSuc
         bodyTemplate: replyBody.text,
         bodyHtmlTemplate: replyBody.html,
         recipients,
+        senderId: activeSender.id,
         startTime,
         delayBetweenMs: Number(delayBetweenSec) * 1000,
         hourlyLimit: Math.max(1, Number(hourlyLimit)),
@@ -119,7 +130,7 @@ export const ComposeView: React.FC<ComposeViewProps> = ({ onBack, onScheduledSuc
       });
 
       toast.success(
-        `Successfully scheduled ${res.totalScheduled} email(s) across active senders!`
+        `Successfully scheduled ${res.totalScheduled} email(s).`
       );
 
       if (onScheduledSuccess) {
@@ -208,6 +219,7 @@ export const ComposeView: React.FC<ComposeViewProps> = ({ onBack, onScheduledSuc
 
           {popoverOpen && (
             <SendLaterPopover
+              scheduledTime={isScheduledLater ? scheduledTime : undefined}
               onClose={() => setPopoverOpen(false)}
               onChange={(d) => {
                 setScheduledTime(d);
@@ -221,6 +233,9 @@ export const ComposeView: React.FC<ComposeViewProps> = ({ onBack, onScheduledSuc
         </div>
       </div>
 
+      {isScheduledLater && (
+        <p className="mt-3 text-sm text-zinc-600">Scheduled start: {formatScheduleTime(scheduledTime)}</p>
+      )}
       <div className="py-6 space-y-4">
         <div className="flex items-center text-[13px] py-1">
           <span className="text-zinc-900 w-24 shrink-0 font-medium">From</span>
